@@ -30,6 +30,9 @@ services:
         {%- endif %}
     ports:
         - "8000:8000"
+    # Do not flood the development server logs with heartbeat requests
+    healthcheck:
+      disable: true
     networks:
       default:
         aliases:
@@ -45,6 +48,9 @@ services:
         {%- endif %}
     ports:
         - "8001:8000"
+    # Do not flood the development server logs with heartbeat requests
+    healthcheck:
+      disable: true
 
   {% if RUN_MEILISEARCH -%}
   meilisearch:
