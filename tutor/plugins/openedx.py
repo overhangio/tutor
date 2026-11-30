@@ -320,16 +320,27 @@ def lms_init_script_template(context_name: t.Optional[str] = None) -> str:
     """
     lines: list[str] = []
 
-    for user in hooks.Filters.OPENEDX_SERVICE_USERS.iterate_from_context(context_name):
+    users = list(hooks.Filters.OPENEDX_SERVICE_USERS.iterate_from_context(context_name))
+    if users:
+        lines.append("from django.contrib.auth import get_user_model")
+    for user in users:
         user = _copy_dict(user, "OPENEDX_SERVICE_USERS")
         username = _pop_required(user, "username", "OPENEDX_SERVICE_USERS")
         email = user.pop("email", f"{username}@openedx")
-        args = [_py_str(username, "OPENEDX_SERVICE_USERS", "username")]
-        args.append(_py_str(email, "OPENEDX_SERVICE_USERS", "email"))
+        username_str = _py_str(username, "OPENEDX_SERVICE_USERS", "username")
+        email_str = _py_str(email, "OPENEDX_SERVICE_USERS", "email")
+        args = [username_str, email_str]
         args += _pop_bool_options(
             user, _SERVICE_USER_BOOL_OPTIONS, "OPENEDX_SERVICE_USERS"
         )
         _check_no_extra_keys(user, "OPENEDX_SERVICE_USERS")
+        lines.append(f"print('Service user:', {username_str})")
+        # manage_user fails when the user exists with a different email, and it never
+        # updates the email: fix it first.
+        lines.append(
+            f"get_user_model().objects.filter(username={username_str})"
+            f".exclude(email={email_str}).update(email={email_str})"
+        )
         lines.append(_call_command("manage_user", args))
 
     for application in hooks.Filters.OPENEDX_OAUTH2_APPLICATIONS.iterate_from_context(
@@ -353,8 +364,10 @@ def lms_init_script_template(context_name: t.Optional[str] = None) -> str:
             application, _OAUTH2_APPLICATION_BOOL_OPTIONS, "OPENEDX_OAUTH2_APPLICATIONS"
         )
         _check_no_extra_keys(application, "OPENEDX_OAUTH2_APPLICATIONS")
-        args.append(_py_str(name, "OPENEDX_OAUTH2_APPLICATIONS", "name"))
+        name_str = _py_str(name, "OPENEDX_OAUTH2_APPLICATIONS", "name")
+        args.append(name_str)
         args.append(_py_str(username, "OPENEDX_OAUTH2_APPLICATIONS", "user"))
+        lines.append(f"print('OAuth2 application:', {name_str})")
         lines.append(_call_command("create_dot_application", args))
 
     flags = list(hooks.Filters.OPENEDX_WAFFLE_FLAGS.iterate_from_context(context_name))
@@ -371,6 +384,7 @@ def lms_init_script_template(context_name: t.Optional[str] = None) -> str:
                     f"Invalid OPENEDX_WAFFLE_FLAGS item for '{name}': expected a boolean, got {everyone!r}"
                 )
             name_str = _py_str(name, "OPENEDX_WAFFLE_FLAGS", "name")
+            lines.append(f"print('Waffle flag:', {name_str})")
             lines.append(
                 f"if not get_waffle_flag_model().objects.filter(name={name_str}).exists():"
             )

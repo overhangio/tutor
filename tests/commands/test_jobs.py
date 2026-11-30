@@ -130,13 +130,28 @@ class JobsTests(PluginsTestCase, TestCommandMixin):
             script.index("'manage_user', 'myplugin'"),
             script.index("'myplugin-sso', 'myplugin')"),
         )
+        # The email of existing users is fixed before calling manage_user
+        self.assertLess(
+            script.index(
+                "get_user_model().objects.filter(username='myplugin')"
+                ".exclude(email='myplugin@openedx').update(email='myplugin@openedx')"
+            ),
+            script.index("'manage_user', 'myplugin'"),
+        )
         # Items are created after core init steps
         self.assertLess(
             script.index('call_command("load_policies")'),
             script.index("'manage_user', 'myplugin'"),
         )
-        # All items are created in a single Django process
+        # All items are created in a single Django process, from a file such that
+        # tracebacks include the failing lines
         self.assertEqual(1, script.count("./manage.py lms shell"))
+        self.assertIn(
+            "./manage.py lms shell --no-imports -c \\\n"
+            "  \"import pathlib; p = '/tmp/tutor_lms_init.py'; "
+            "exec(compile(pathlib.Path(p).read_bytes(), p, 'exec'))\"",
+            script,
+        )
         self.assert_valid_python_scripts(script)
 
     def test_initialise_cms_script(self) -> None:

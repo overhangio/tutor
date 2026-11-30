@@ -116,7 +116,9 @@ LMS_INIT_LIMITED_TEMPLATE = """cat <<'TUTOR_LMS_INIT_EOF' > /tmp/tutor_lms_init.
 from django.core.management import call_command
 {{{{ openedx_lms_init_script({limit}) }}}}
 TUTOR_LMS_INIT_EOF
-PYTHONUNBUFFERED=1 ./manage.py lms shell -c "$(cat /tmp/tutor_lms_init.py)"
+# Run the script from its file, such that tracebacks include the failing lines
+PYTHONUNBUFFERED=1 ./manage.py lms shell --no-imports -c \\
+  "import pathlib; p = '/tmp/tutor_lms_init.py'; exec(compile(pathlib.Path(p).read_bytes(), p, 'exec'))"
 """
 
 

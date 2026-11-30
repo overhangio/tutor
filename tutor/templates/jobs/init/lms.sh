@@ -56,4 +56,6 @@ if not openedx_authz_installed:
     print("openedx-authz package is not installed, skipping loading default policies")
     raise SystemExit(1)
 TUTOR_LMS_INIT_EOF
-PYTHONUNBUFFERED=1 ./manage.py lms shell -c "$(cat /tmp/tutor_lms_init.py)"
+# Run the script from its file, such that tracebacks include the failing lines
+PYTHONUNBUFFERED=1 ./manage.py lms shell --no-imports -c \
+  "import pathlib; p = '/tmp/tutor_lms_init.py'; exec(compile(pathlib.Path(p).read_bytes(), p, 'exec'))"
