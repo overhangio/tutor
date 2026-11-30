@@ -111,6 +111,9 @@ class K8sTaskRunner(BaseTaskRunner):
         job["metadata"].setdefault("labels", {})
         job["metadata"]["labels"]["app.kubernetes.io/name"] = job_name
         # Define k8s entrypoint/args
+        # Kubernetes expands "$(VAR)" references and replaces "$$" by "$" in container
+        # args: escape "$" such that the command reaches the shell unchanged.
+        command = command.replace("$", "$$")
         shell_command = ["sh", "-e", "-c"]
         if job["spec"]["template"]["spec"]["containers"][0].get("command") == []:
             # In some cases, we need to bypass the container entrypoint.
@@ -280,6 +283,11 @@ Press enter when you are ready to continue"""
             lms_host=config["LMS_HOST"],
             cms_host=config["CMS_HOST"],
         )
+    )
+    utils.warn_https_certificates(
+        config,
+        storage='the "caddy" persistent volume claim',
+        logs_command="tutor k8s logs -f caddy",
     )
 
 
