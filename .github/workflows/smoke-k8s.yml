@@ -111,24 +111,27 @@ jobs:
       - name: Enable tutor plugins
         run: tutor plugins enable $PLUGINS
 
+      # In Tutor Main, the MFE image is not published: `tutor local launch` builds
+      # it (IMAGES_BUILD_REQUIRED), but `tutor k8s launch` cannot, so build it here.
+      - name: Build the MFE image in Tutor Main
+        if: contains(env.PLUGINS, 'mfe') && !contains(env.IMAGES, 'mfe')
+        run: |
+          if tutor --version | grep -q -- "-main"; then
+            echo "IMAGES=$IMAGES mfe" >> "$GITHUB_ENV"
+          fi
+
       - name: Build tutor images
         run: tutor images build $IMAGES
 
       # After building locally, images must be loaded into kind — otherwise
       # k8s will try to pull them from the registry and fail or get stale versions.
-      # Tutor stores each image name under DOCKER_IMAGE_<UPPERCASE_NAME>, so we
-      # derive the config key from each entry in the images input and look it up.
+      # `tutor images printtag` resolves the tag of core and plugin images alike
+      # (e.g. MFE_DOCKER_IMAGE for "mfe"), exactly as `tutor images build` does.
       - name: Load built images into kind
         run: |
-          for image in $IMAGES; do
-            CONFIG_KEY="DOCKER_IMAGE_$(echo "$image" | tr '[:lower:]-' '[:upper:]_')"
-            IMG=$(tutor config printvalue "$CONFIG_KEY" 2>/dev/null)
-            if [ -n "$IMG" ]; then
-              echo "Loading $IMG into kind (from $CONFIG_KEY)..."
-              kind load docker-image "$IMG" --name openedx
-            else
-              echo "WARNING: no tutor config key $CONFIG_KEY found for image '$image', skipping"
-            fi
+          for IMG in $(tutor images printtag $IMAGES); do
+            echo "Loading $IMG into kind..."
+            kind load docker-image "$IMG" --name openedx
           done
 
       - name: Configure tutor for CI
