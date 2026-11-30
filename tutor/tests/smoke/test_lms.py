@@ -41,8 +41,14 @@ class TestLMSAccessibility:
 
 class TestCMSAccessibility:
     def test_homepage(self, http_session: requests.Session, cms_url: str) -> None:
+        # Ask for HTML like a browser: otherwise Studio's
+        # LoginRedirectToUnauthorizedMiddleware answers 401 to anonymous requests
+        # instead of redirecting to the login page.
         resp = http_session.get(
-            f"{cms_url}/", timeout=HTTP_TIMEOUT, allow_redirects=True
+            f"{cms_url}/",
+            headers={"Accept": "text/html"},
+            timeout=HTTP_TIMEOUT,
+            allow_redirects=True,
         )
         assert resp.status_code == 200, f"CMS homepage returned HTTP {resp.status_code}"
 
