@@ -42,4 +42,6 @@ except importlib.metadata.PackageNotFoundError:
     raise SystemExit(1)
 call_command("load_policies")
 TUTOR_CMS_INIT_EOF
-PYTHONUNBUFFERED=1 ./manage.py cms shell -c "$(cat /tmp/tutor_cms_init.py)"
+# Run the script from its file, such that tracebacks include the failing lines
+PYTHONUNBUFFERED=1 ./manage.py cms shell --no-imports -c \
+  "import pathlib; p = '/tmp/tutor_cms_init.py'; exec(compile(pathlib.Path(p).read_bytes(), p, 'exec'))"

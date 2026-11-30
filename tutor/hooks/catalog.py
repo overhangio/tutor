@@ -524,7 +524,8 @@ class Filters:
     #: :parameter list[dict[str, Any]] applications: each application is a dict with
     #:   required ``name`` and ``user`` keys, optional ``client_id``, ``client_secret``,
     #:   ``grant_type``, ``redirect_uris`` and ``scopes`` string keys, and optional
-    #:   ``public`` and ``skip_authorization`` boolean keys. String values are templates
+    #:   ``public`` and ``skip_authorization`` boolean keys. ``scopes`` is a
+    #:   comma-separated list, such as ``"user_id,email"``. String values are templates
     #:   that will be rendered with the Tutor configuration. The user must exist: declare it
     #:   in :py:data:`OPENEDX_SERVICE_USERS` if needed.
     OPENEDX_OAUTH2_APPLICATIONS: Filter[list[dict[str, Any]], []] = Filter()
@@ -538,7 +539,11 @@ class Filters:
     #:         "superuser": True,
     #:     })
     #:
-    #: Each item is converted to a call to the ``manage_user`` management command. See
+    #: Each item is converted to a call to the ``manage_user`` management command. If a
+    #: user with this username already exists with a different email, its email is
+    #: updated first, since ``manage_user`` would fail otherwise. This means that the
+    #: plugin takes ownership of the username, even if it was registered by someone
+    #: else. See
     #: :py:data:`OPENEDX_OAUTH2_APPLICATIONS` for when and how items are applied.
     #:
     #: :parameter list[dict[str, Any]] users: each user is a dict with a required
