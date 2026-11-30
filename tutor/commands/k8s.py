@@ -553,10 +553,11 @@ def upgrade(context: click.Context, from_release: Optional[str]) -> None:
     if from_release is None:
         fmt.echo_info("Your environment is already up-to-date")
     else:
-        fmt.echo_alert(
-            "This command only performs a partial upgrade of your Open edX platform. "
-            "To perform a full upgrade, you should run `tutor k8s launch`."
-        )
+        if not (context.parent and context.parent.command.name == "launch"):
+            fmt.echo_alert(
+                "This command only performs a partial upgrade of your Open edX platform. "
+                "To perform a full upgrade, you should run `tutor k8s launch`."
+            )
         upgrade_from(context, from_release)
     # We update the environment to update the version
     context.invoke(config_save_command)

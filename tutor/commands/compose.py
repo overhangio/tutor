@@ -252,16 +252,17 @@ def interactive_configuration(
 )
 @click.pass_context
 def upgrade(context: click.Context, from_release: t.Optional[str]) -> None:
-    fmt.echo_alert(
-        "This command only performs a partial upgrade of your Open edX platform. "
-        "To perform a full upgrade, you should run `tutor local launch` (or `tutor dev launch` "
-        "in development)."
-    )
     if from_release is None:
         from_release = tutor_env.get_env_release(context.obj.root)
     if from_release is None:
         fmt.echo_info("Your environment is already up-to-date")
     else:
+        if not (context.parent and context.parent.command.name == "launch"):
+            fmt.echo_alert(
+                "This command only performs a partial upgrade of your Open edX platform. "
+                "To perform a full upgrade, you should run `tutor local launch` (or `tutor dev launch` "
+                "in development)."
+            )
         upgrade_from(context, from_release)
     # We update the environment to update the version
     context.invoke(config_save_command)
