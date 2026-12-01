@@ -8,7 +8,7 @@ the least recent work, unless they all have THRESHOLD or more recently updated
 items assigned to them. In that case, or when the repository has no
 maintainer from the team, it goes to the team member with the least recent
 work. Pull requests opened by a team member are always assigned to their
-author. Otherwise, authors are never assigned their own items.
+author.
 
 Configuration comes from environment variables:
 
@@ -158,8 +158,7 @@ def main() -> int:
         if repo["name"] not in maintainers_cache:
             maintainers_cache[repo["name"]] = repo_maintainers(repo, logins_by_email)
         maintainers = maintainers_cache[repo["name"]]
-        author = item["user"]["login"].lower()
-        candidates = [login for login in team if login.lower() != author]
+        candidates = list(team)
         ref = f"{repo['name']}#{item['number']}"
 
         def rank(login: str) -> tuple[int, int, int, str]:
@@ -177,11 +176,13 @@ def main() -> int:
         choices = sorted(available, key=rank) + [
             c for c in sorted(candidates, key=rank) if c not in available
         ]
-        team_author = team_by_lower.get(author)
-        if team_author and "pull_request" in item:
-            choices.insert(0, team_author)
+        pr_author = None
+        if "pull_request" in item:
+            pr_author = team_by_lower.get(item["user"]["login"].lower())
+        if pr_author:
+            choices = [pr_author] + [c for c in choices if c != pr_author]
         for assignee in choices:
-            if assignee == team_author:
+            if assignee == pr_author:
                 reason = "author"
             elif assignee in available:
                 reason = "maintainer"
