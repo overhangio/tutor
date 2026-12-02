@@ -43,5 +43,5 @@ The process for upgrading from one major release to the next works similarly to 
 
     tutor config save
     tutor images build all # list the images that should be rebuilt here
-    tutor local upgrade --from=teak
+    tutor local upgrade --from=ulmo
     tutor local launch
