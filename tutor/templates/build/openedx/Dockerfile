@@ -31,28 +31,19 @@ ENV PIP_BUILD_CONSTRAINT=/etc/openedx-build-constraints.txt
 
 {{ patch("openedx-dockerfile-minimal") }}
 
-###### Install python with pyenv in /opt/pyenv and create virtualenv in /openedx/venv
+###### Install python in /opt/python and create virtualenv in /openedx/venv
 FROM minimal AS python
-# https://github.com/pyenv/pyenv/wiki/Common-build-problems#prerequisites
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt update && \
-    apt install -y libssl-dev zlib1g-dev libbz2-dev \
-    libreadline-dev libsqlite3-dev wget curl llvm libncurses5-dev libncursesw5-dev \
-    xz-utils tk-dev libffi-dev liblzma-dev python3-openssl git
-
-# Install pyenv
+# Download a prebuilt, standalone CPython with uv instead of compiling it from source
+# https://docs.astral.sh/uv/concepts/python-versions/
 # https://www.python.org/downloads/
-# https://github.com/pyenv/pyenv/releases
 ARG PYTHON_VERSION=3.12.13
-ENV PYENV_ROOT=/opt/pyenv
-RUN git clone https://github.com/pyenv/pyenv $PYENV_ROOT --branch v2.7.2 --depth 1
+ENV UV_PYTHON_INSTALL_DIR=/opt/python
+ENV UV_PYTHON_PREFERENCE=only-managed
+RUN uv python install $PYTHON_VERSION
 
-# Install Python
-RUN $PYENV_ROOT/bin/pyenv install $PYTHON_VERSION
-
-# Create virtualenv
-RUN $PYENV_ROOT/versions/$PYTHON_VERSION/bin/python -m venv /openedx/venv
+# Create virtualenv. The interpreter's own venv module installs pip from the
+# bundled ensurepip wheel, without any network access.
+RUN "$(uv python find $PYTHON_VERSION)" -m venv /openedx/venv
 
 ###### Checkout edx-platform code
 FROM minimal AS code
@@ -103,7 +94,7 @@ ENV UV_CACHE_DIR=$XDG_CACHE_HOME/pip
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt update \
-    && apt install -y software-properties-common libmysqlclient-dev libxmlsec1-dev libgeos-dev \
+    && apt install -y software-properties-common libmysqlclient-dev libxmlsec1-dev libgeos-dev pkg-config \
      # Install xmlsec dependencies
     libxml2-dev \
     libxmlsec1-openssl
@@ -192,7 +183,7 @@ USER ${APP_USER_ID}
 # https://hub.docker.com/r/powerman/dockerize/tags
 COPY --link --from=docker.io/powerman/dockerize:0.19.0 /usr/local/bin/dockerize /usr/local/bin/dockerize
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=edx-platform / /openedx/edx-platform
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python /opt/pyenv /opt/pyenv
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python /opt/python /opt/python
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python-requirements /openedx/venv /openedx/venv
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python-requirements /mnt /mnt
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=nodejs-requirements /openedx/nodeenv /openedx/nodeenv

@@ -1,0 +1,1 @@
+- 💥[Improvement] Install Python in the openedx image with `uv python install` instead of compiling it with pyenv. This makes image builds faster, especially multi-arch builds, and removes the build dependencies that were only needed to compile CPython. Python now lives in `/opt/python` instead of `/opt/pyenv`: plugins that refer to `/opt/pyenv` must be updated. (by @arbirali)
