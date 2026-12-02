@@ -62,7 +62,7 @@ mypy-extensions==1.1.0
     # via
     #   -r base.txt
     #   mypy
-oauthlib==3.3.1
+oauthlib==4.0.1
     # via
     #   -r base.txt
     #   requests-oauthlib
