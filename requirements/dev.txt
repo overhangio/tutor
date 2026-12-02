@@ -203,7 +203,7 @@ typing-extensions==4.15.0
     #   cryptography
     #   exceptiongroup
     #   mypy
-urllib3==2.6.3
+urllib3==2.8.0
     # via
     #   -r base.txt
     #   id
