@@ -7,6 +7,10 @@ license = {text = "AGPL-3.0-only"}
 authors = [
   {name = "Edly"}, { email = "hello@edly.io"}
 ]
+maintainers = [
+  {name = "Abdul Muqadim"}, {email = "abdul.muqadim@arbisoft.com"},
+  {name = "Ahmed Khalid"}, {email = "ahmed.khalid@arbisoft.com"},
+]
 description = "The Docker-based Open edX distribution designed for peace of mind"
 readme = {file = "README.rst", content-type = "text/x-rst"}
 requires-python = ">= 3.10"

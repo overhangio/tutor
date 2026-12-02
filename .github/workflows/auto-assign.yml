@@ -1,0 +1,56 @@
+name: Auto-assign issues and pull requests
+
+# Runs on a schedule rather than on "opened" events, because pull requests
+# opened with the default GITHUB_TOKEN (image bumps, lockfile updates) do not
+# trigger workflows. The script scans every repository of the organization.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the decisions without assigning anyone"
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: auto-assign
+  cancel-in-progress: false
+
+jobs:
+  auto-assign:
+    name: Assign new issues and pull requests to maintainers
+    runs-on: ubuntu-latest
+    # Org variables: TUTOR_MAINTAINERS is a JSON object that maps GitHub logins
+    # to the email addresses listed in pyproject.toml.
+    if: vars.TUTOR_MAINTAINERS != ''
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      # Pinned to a commit, because this step gets the App private key. The
+      # token can only assign people to issues and pull requests.
+      # https://github.com/actions/create-github-app-token
+      - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        id: app-token
+        with:
+          app-id: ${{ secrets.PROJECT_APP_ID }}
+          private-key: ${{ secrets.PROJECT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-issues: write
+          permission-pull-requests: write
+      - name: Assign
+        run: python3 .github/scripts/auto_assign.py
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          MAINTAINERS: ${{ vars.TUTOR_MAINTAINERS }}
+          THRESHOLD: ${{ vars.AUTO_ASSIGN_THRESHOLD || 4 }}
+          WINDOW_DAYS: ${{ vars.AUTO_ASSIGN_WINDOW_DAYS || 7 }}
+          # Items created before the rollout are left alone
+          SINCE: "2026-12-01"
+          DRY_RUN: ${{ inputs.dry_run || false }}
