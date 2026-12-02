@@ -2,7 +2,7 @@ import click
 
 from tutor import config as tutor_config
 from tutor import env as tutor_env
-from tutor import fmt, hooks
+from tutor import exceptions, fmt, hooks
 from tutor.commands import k8s
 from tutor.commands.context import Context
 from tutor.types import Config
@@ -60,6 +60,7 @@ def upgrade_from(context: click.Context, from_release: str) -> None:
         running_release = "ulmo"
 
     if running_release == "ulmo":
+        upgrade_from_ulmo(config)
         running_release = "verawood"
 
 
@@ -322,6 +323,46 @@ def upgrade_from_quince(config: Config) -> None:
     upgrade_mongodb(config, "5.0.26", "5.0")
     upgrade_mongodb(config, "6.0.14", "6.0")
     upgrade_mongodb(config, "7.0.28", "7.0")
+
+
+def upgrade_from_ulmo(config: Config) -> None:
+    if not config["RUN_MEILISEARCH"]:
+        fmt.echo_info(
+            "You are not running Meilisearch (RUN_MEILISEARCH=false). It is your "
+            "responsibility to upgrade your Meilisearch instance to v1.36.0, which "
+            "cannot read v1.8 indexes: discard them and rebuild them by running "
+            "the init jobs."
+        )
+        return
+
+    # The Ulmo meilisearch pod is still running at this point, so we can move its
+    # database aside. We then delete the deployment: otherwise, if the pod restarted
+    # before the platform is started again, Meilisearch v1.8 would create a new v1.8
+    # database. The deployment is re-created with the new image by `tutor k8s start`.
+    click.echo(fmt.title("Discarding the Meilisearch v1.8 index"))
+    try:
+        k8s.kubectl_exec(
+            config,
+            "meilisearch",
+            [
+                "sh",
+                "-e",
+                "-c",
+                common_upgrade.VERAWOOD_MOVE_MEILISEARCH_DATABASE_COMMAND,
+            ],
+        )
+    except exceptions.TutorError:
+        fmt.echo_alert(
+            f"""The Meilisearch index could not be discarded. Meilisearch v1.36.0 cannot read
+the v1.8 index from Ulmo, so if the meilisearch pod restart-loops after the upgrade, delete
+its volume and launch again. The index will be rebuilt during launch:
+
+    tutor k8s stop
+    kubectl --namespace {k8s.k8s_namespace(config)} delete pvc meilisearch
+    tutor k8s launch"""
+        )
+    else:
+        k8s.delete_resources(config, resources=["deployments"], name="meilisearch")
 
 
 def upgrade_mongodb(
