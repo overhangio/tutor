@@ -125,3 +125,18 @@ if stat '/openedx/data/ora2/SET-ME-PLEASE (ex. bucket-name)' 2> /dev/null; then
     mv '/openedx/data/ora2/SET-ME-PLEASE (ex. bucket-name)' /openedx/data/ora2/openedxuploads
 fi
 """
+
+# Meilisearch v1.36.0, which ships with Verawood, refuses to start on the v1.8 database
+# that previous releases ran, and it cannot upgrade it in place either. The index is
+# only derived data that can be rebuilt, so we move the old database aside: it
+# is kept for rollback, and Meilisearch starts from an empty database.
+VERAWOOD_MOVE_MEILISEARCH_DATABASE_COMMAND = """
+version=$(cat /meili_data/data.ms/VERSION 2> /dev/null || true)
+case "$version" in
+    1.8.*)
+        backup="/meili_data/data.ms.v$version-$(date +%Y%m%d%H%M%S)"
+        echo "Moving the Meilisearch v$version database to $backup..."
+        mv /meili_data/data.ms "$backup"
+        ;;
+esac
+"""

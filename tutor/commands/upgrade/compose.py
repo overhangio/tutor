@@ -61,6 +61,7 @@ def upgrade_from(context: click.Context, from_release: str) -> None:
         running_release = "ulmo"
 
     if running_release == "ulmo":
+        upgrade_from_ulmo(context, config)
         running_release = "verawood"
 
     if running_release == "verawood":
@@ -237,6 +238,30 @@ def upgrade_from_quince(context: click.Context, config: Config) -> None:
     upgrade_mongodb(context, config, "5.0.26", "5.0")
     upgrade_mongodb(context, config, "6.0.14", "6.0")
     upgrade_mongodb(context, config, "7.0.28", "7.0")
+
+
+def upgrade_from_ulmo(context: click.Context, config: Config) -> None:
+    if not config["RUN_MEILISEARCH"]:
+        fmt.echo_info(
+            "You are not running Meilisearch (RUN_MEILISEARCH=false). It is your "
+            "responsibility to upgrade your Meilisearch instance to v1.36.0, which "
+            "cannot read v1.8 indexes: discard them and rebuild them by running "
+            "the init jobs."
+        )
+        return
+
+    click.echo(fmt.title("Discarding the Meilisearch v1.8 index"))
+    context.invoke(compose.stop, services=["meilisearch"])
+    context.invoke(
+        compose.run,
+        args=[
+            "meilisearch",
+            "sh",
+            "-e",
+            "-c",
+            common_upgrade.VERAWOOD_MOVE_MEILISEARCH_DATABASE_COMMAND,
+        ],
+    )
 
 
 def upgrade_mongodb(
