@@ -86,7 +86,7 @@ pyyaml==6.0.3
     # via
     #   -r base.txt
     #   kubernetes
-requests==2.32.5
+requests==2.33.0
     # via
     #   -r base.txt
     #   kubernetes
