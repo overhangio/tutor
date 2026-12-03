@@ -5,7 +5,8 @@ name: Auto-assign issues and pull requests
 # trigger workflows. The script scans every repository of the organization.
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # Avoid the top of the hour, when GitHub delays or drops scheduled runs
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
