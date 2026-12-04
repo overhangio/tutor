@@ -130,14 +130,9 @@ class JobsTests(PluginsTestCase, TestCommandMixin):
             script.index("'manage_user', 'myplugin'"),
             script.index("'myplugin-sso', 'myplugin')"),
         )
-        # The email of existing users is fixed before calling manage_user
-        self.assertLess(
-            script.index(
-                "get_user_model().objects.filter(username='myplugin')"
-                ".exclude(email='myplugin@openedx').update(email='myplugin@openedx')"
-            ),
-            script.index("'manage_user', 'myplugin'"),
-        )
+        # The email of existing users is never rewritten: manage_user must refuse
+        # accounts that were not created by Tutor
+        self.assertNotIn("update(email=", script)
         # Items are created after core init steps
         self.assertLess(
             script.index('call_command("load_policies")'),
