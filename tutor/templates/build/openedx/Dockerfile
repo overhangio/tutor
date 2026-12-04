@@ -129,6 +129,11 @@ RUN --mount=type=bind,from=edx-platform,source=/requirements/edx/base.txt,target
 RUN --mount=type=cache,target=/openedx/.cache/pip,sharing=shared \
     $PIP_COMMAND install "certifi>=2026.10.19"
 
+# Upgrade Django until edx-platform pins a version with the December 2026 security fixes
+# https://www.djangoproject.com/weblog/2026/dec/02/security-releases/
+RUN --mount=type=cache,target=/openedx/.cache/pip,sharing=shared \
+    $PIP_COMMAND install "Django>=5.2.20,<5.3"
+
 # Install extra requirements
 RUN --mount=type=cache,target=/openedx/.cache/pip,sharing=shared \
     $PIP_COMMAND install \
@@ -307,6 +312,9 @@ RUN --mount=type=cache,target=/openedx/.cache/pip,sharing=shared \
 # development.txt pins the old certifi again, so upgrade it one more time
 RUN --mount=type=cache,target=/openedx/.cache/pip,sharing=shared \
     $PIP_COMMAND install "certifi>=2026.10.19"
+# development.txt pins the old Django again, so upgrade it one more time
+RUN --mount=type=cache,target=/openedx/.cache/pip,sharing=shared \
+    $PIP_COMMAND install "Django>=5.2.20,<5.3"
 # https://pypi.org/project/ipdb/
 # https://pypi.org/project/ipython (>=Python 3.10 started with 8.20)
 RUN --mount=type=cache,target=/openedx/.cache/pip,sharing=shared \
