@@ -537,13 +537,17 @@ class Filters:
     #:         "username": "notes",
     #:         "staff": True,
     #:         "superuser": True,
+    #:         "unusable_password": True,
     #:     })
     #:
     #: Each item is converted to a call to the ``manage_user`` management command. If a
-    #: user with this username already exists with a different email, its email is
-    #: updated first, since ``manage_user`` would fail otherwise. This means that the
-    #: plugin takes ownership of the username, even if it was registered by someone
-    #: else. See
+    #: user with this username already exists with a different email, ``do init``
+    #: fails: that account may not have been created by Tutor, and it is not granted
+    #: the permissions of the service user. Administrators must then rename or delete
+    #: that account. For the same reason, custom emails should not be addresses that
+    #: learners can register with: the default "<username>@openedx" can't be. Service
+    #: users authenticate through their OAuth2 applications, so they should usually set
+    #: ``unusable_password``. See
     #: :py:data:`OPENEDX_OAUTH2_APPLICATIONS` for when and how items are applied.
     #:
     #: :parameter list[dict[str, Any]] users: each user is a dict with a required

@@ -320,10 +320,7 @@ def lms_init_script_template(context_name: t.Optional[str] = None) -> str:
     """
     lines: list[str] = []
 
-    users = list(hooks.Filters.OPENEDX_SERVICE_USERS.iterate_from_context(context_name))
-    if users:
-        lines.append("from django.contrib.auth import get_user_model")
-    for user in users:
+    for user in hooks.Filters.OPENEDX_SERVICE_USERS.iterate_from_context(context_name):
         user = _copy_dict(user, "OPENEDX_SERVICE_USERS")
         username = _pop_required(user, "username", "OPENEDX_SERVICE_USERS")
         email = user.pop("email", f"{username}@openedx")
@@ -335,12 +332,9 @@ def lms_init_script_template(context_name: t.Optional[str] = None) -> str:
         )
         _check_no_extra_keys(user, "OPENEDX_SERVICE_USERS")
         lines.append(f"print('Service user:', {username_str})")
-        # manage_user fails when the user exists with a different email, and it never
-        # updates the email: fix it first.
-        lines.append(
-            f"get_user_model().objects.filter(username={username_str})"
-            f".exclude(email={email_str}).update(email={email_str})"
-        )
+        # manage_user refuses a user that exists with a different email. This is on
+        # purpose: that account may have been registered by someone else, and it must
+        # not be granted the permissions of a service user.
         lines.append(_call_command("manage_user", args))
 
     for application in hooks.Filters.OPENEDX_OAUTH2_APPLICATIONS.iterate_from_context(
