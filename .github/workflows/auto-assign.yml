@@ -1,11 +1,19 @@
 name: Auto-assign issues and pull requests
 
-# Runs on a schedule rather than on "opened" events, because pull requests
-# opened with the default GITHUB_TOKEN (image bumps, lockfile updates) do not
-# trigger workflows. The script scans every repository of the organization.
+# The script scans every repository of the organization, so any trigger
+# assigns every waiting item:
+# - New issues and pull requests in this repository trigger it directly.
+# - The schedule catches items in other repositories, and pull requests opened
+#   with the default GITHUB_TOKEN (image bumps, lockfile updates), which
+#   trigger no workflow. Scheduled runs in this org are often hours late.
 on:
+  issues:
+    types: [opened, reopened]
+  # Only the trusted script from the base branch runs: no pull request code is
+  # checked out.
+  pull_request_target:
+    types: [opened, reopened]
   schedule:
-    # Avoid the top of the hour, when GitHub delays or drops scheduled runs
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
