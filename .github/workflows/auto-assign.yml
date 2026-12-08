@@ -3,10 +3,9 @@ name: Auto-assign issues and pull requests
 # The script scans every repository of the organization, so any trigger
 # assigns every waiting item:
 # - New issues and pull requests in this repository trigger it directly.
-# - Other repositories dispatch it from their auto-add-to-project workflow.
-# - The schedule catches pull requests opened with the default GITHUB_TOKEN
-#   (image bumps, lockfile updates), which trigger no workflow. Scheduled runs
-#   in this org are often hours late, so it is only a fallback.
+# - The schedule catches items in other repositories, and pull requests opened
+#   with the default GITHUB_TOKEN (image bumps, lockfile updates), which
+#   trigger no workflow. Scheduled runs in this org are often hours late.
 on:
   issues:
     types: [opened, reopened]
