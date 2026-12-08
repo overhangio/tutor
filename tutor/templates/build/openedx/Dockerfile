@@ -192,6 +192,10 @@ ENV VIRTUAL_ENV=/openedx/venv/
 ENV COMPREHENSIVE_THEME_DIRS=/openedx/themes
 ENV STATIC_ROOT_LMS=/openedx/staticfiles
 ENV STATIC_ROOT_CMS=/openedx/staticfiles/studio
+# edx-platform runs its scripts (e.g. compile-sass) with "uv run", which first syncs the
+# virtualenv to uv.lock. That would silently revert editable installs of mounted packages
+# and any other package that we install at a version that differs from the lock.
+ENV UV_NO_SYNC=1
 
 COPY --link --from=edx-platform / /openedx/edx-platform
 COPY --link --from=nodejs-requirements /openedx/nodeenv /openedx/nodeenv
@@ -306,6 +310,9 @@ WORKDIR /openedx/edx-platform
 # install would leak its cache into an image layer. The build stages above keep theirs.
 ENV UV_NO_CACHE=1
 ENV PIP_NO_CACHE_DIR=1
+# Same as in the assets stage: keep "uv run" from reverting packages in running
+# containers (e.g. watchthemes) and in the development image.
+ENV UV_NO_SYNC=1
 
 # Copy scripts
 COPY --chown=app:app ./bin /openedx/bin
