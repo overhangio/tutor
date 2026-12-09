@@ -6,9 +6,9 @@ from typing import Any, Iterable, List, Optional, Type
 
 import click
 
+from tutor import caddy, exceptions, fmt, hooks, serialize, utils
 from tutor import config as tutor_config
 from tutor import env as tutor_env
-from tutor import exceptions, fmt, hooks, serialize, utils
 from tutor import interactive as interactive_config
 from tutor.commands import jobs
 from tutor.commands.config import save as config_save_command
@@ -111,6 +111,9 @@ class K8sTaskRunner(BaseTaskRunner):
         job["metadata"].setdefault("labels", {})
         job["metadata"]["labels"]["app.kubernetes.io/name"] = job_name
         # Define k8s entrypoint/args
+        # Kubernetes expands "$(VAR)" references and replaces "$$" by "$" in container
+        # args: escape "$" such that the command reaches the shell unchanged.
+        command = command.replace("$", "$$")
         shell_command = ["sh", "-e", "-c"]
         if job["spec"]["template"]["spec"]["containers"][0].get("command") == []:
             # In some cases, we need to bypass the container entrypoint.
@@ -280,6 +283,12 @@ Press enter when you are ready to continue"""
             lms_host=config["LMS_HOST"],
             cms_host=config["CMS_HOST"],
         )
+    )
+    utils.warn_https_certificates(
+        config,
+        storage='the "caddy" persistent volume claim',
+        logs_command="tutor k8s logs -f caddy",
+        certificates_command="tutor k8s https-certificates",
     )
 
 
@@ -552,10 +561,11 @@ def upgrade(context: click.Context, from_release: Optional[str]) -> None:
     if from_release is None:
         fmt.echo_info("Your environment is already up-to-date")
     else:
-        fmt.echo_alert(
-            "This command only performs a partial upgrade of your Open edX platform. "
-            "To perform a full upgrade, you should run `tutor k8s launch`."
-        )
+        if not (context.parent and context.parent.command.name == "launch"):
+            fmt.echo_alert(
+                "This command only performs a partial upgrade of your Open edX platform. "
+                "To perform a full upgrade, you should run `tutor k8s launch`."
+            )
         upgrade_from(context, from_release)
     # We update the environment to update the version
     context.invoke(config_save_command)
@@ -600,6 +610,39 @@ def kubectl_apply(root: str, *args: str, prune_configmaps: bool = False) -> None
 def status(context: K8sContext) -> int:
     config = tutor_config.load(context.root)
     return utils.kubectl("get", "all", *resource_namespace_selector(config))
+
+
+@click.command(
+    name="https-certificates",
+    short_help=caddy.COMMAND_SHORT_HELP,
+    help=caddy.COMMAND_HELP,
+)
+@click.pass_obj
+def https_certificates(context: K8sContext) -> None:
+    config = tutor_config.load(context.root)
+
+    def run_script(script: str) -> bytes:
+        return utils.check_output(
+            "kubectl",
+            "exec",
+            *resource_namespace_selector(config),
+            "deployment/caddy",
+            "--container=caddy",
+            "--",
+            "sh",
+            "-c",
+            script,
+            hidden=script,
+        )
+
+    utils.check_kubectl()
+    caddy.print_certificates(
+        config,
+        run_script,
+        start_command="tutor k8s start caddy",
+        restart_command="tutor k8s start caddy",
+        logs_command="tutor k8s logs --tail=100 caddy",
+    )
 
 
 def kubectl_exec(config: Config, service: str, command: List[str]) -> int:
@@ -672,6 +715,7 @@ k8s.add_command(wait)
 k8s.add_command(upgrade)
 k8s.add_command(apply_command)
 k8s.add_command(status)
+k8s.add_command(https_certificates)
 
 
 @hooks.Actions.PLUGINS_LOADED.add()

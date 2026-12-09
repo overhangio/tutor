@@ -2,7 +2,7 @@ import click
 
 from tutor import config as tutor_config
 from tutor import env as tutor_env
-from tutor import fmt, hooks
+from tutor import exceptions, fmt, hooks
 from tutor.commands import k8s
 from tutor.commands.context import Context
 from tutor.types import Config
@@ -60,6 +60,7 @@ def upgrade_from(context: click.Context, from_release: str) -> None:
         running_release = "ulmo"
 
     if running_release == "ulmo":
+        upgrade_from_ulmo(config)
         running_release = "verawood"
 
     if running_release == "verawood":
@@ -327,6 +328,46 @@ def upgrade_from_quince(config: Config) -> None:
     upgrade_mongodb(config, "7.0.28", "7.0")
 
 
+def upgrade_from_ulmo(config: Config) -> None:
+    if not config["RUN_MEILISEARCH"]:
+        fmt.echo_info(
+            "You are not running Meilisearch (RUN_MEILISEARCH=false). It is your "
+            "responsibility to upgrade your Meilisearch instance to v1.36.0, which "
+            "cannot read v1.8 indexes: discard them and rebuild them by running "
+            "the init jobs."
+        )
+        return
+
+    # The Ulmo meilisearch pod is still running at this point, so we can move its
+    # database aside. We then delete the deployment: otherwise, if the pod restarted
+    # before the platform is started again, Meilisearch v1.8 would create a new v1.8
+    # database. The deployment is re-created with the new image by `tutor k8s start`.
+    click.echo(fmt.title("Discarding the Meilisearch v1.8 index"))
+    try:
+        k8s.kubectl_exec(
+            config,
+            "meilisearch",
+            [
+                "sh",
+                "-e",
+                "-c",
+                common_upgrade.VERAWOOD_MOVE_MEILISEARCH_DATABASE_COMMAND,
+            ],
+        )
+    except exceptions.TutorError:
+        fmt.echo_alert(
+            f"""The Meilisearch index could not be discarded. Meilisearch v1.36.0 cannot read
+the v1.8 index from Ulmo, so if the meilisearch pod restart-loops after the upgrade, delete
+its volume and launch again. The index will be rebuilt during launch:
+
+    tutor k8s stop
+    kubectl --namespace {k8s.k8s_namespace(config)} delete pvc meilisearch
+    tutor k8s launch"""
+        )
+    else:
+        k8s.delete_resources(config, resources=["deployments"], name="meilisearch")
+
+
 def upgrade_mongodb(
     config: Config, to_docker_version: str, to_compatibility_version: str
 ) -> None:
@@ -341,13 +382,25 @@ def upgrade_mongodb(
     )
     mongo_binary = "mongosh" if mongo_version >= 6 else "mongo"
 
+    # Run the intermediate version without authentication, such that the admin
+    # command does not require credentials. Existing users are preserved.
+    set_options = f"--set DOCKER_IMAGE_MONGODB=mongo:{to_docker_version}"
+    unset_options = "--unset DOCKER_IMAGE_MONGODB"
+    password_note = ""
+    if config["MONGODB_USERNAME"] and config["MONGODB_PASSWORD"]:
+        set_options += " --set MONGODB_PASSWORD="
+        unset_options += " --unset MONGODB_PASSWORD"
+        password_note = """
+If you had set MONGODB_PASSWORD yourself, set it again instead of unsetting it.
+"""
+
     message = f"""Automatic release upgrade is unsupported in Kubernetes. You should manually upgrade
 your MongoDb cluster to {to_docker_version} by running something similar to:
 
     tutor k8s stop
-    tutor config save --set DOCKER_IMAGE_MONGODB=mongo:{to_docker_version}
+    tutor config save {set_options}
     tutor k8s start
     tutor k8s exec mongodb {mongo_binary} --eval 'db.adminCommand({admin_command})'
-    tutor config save --unset DOCKER_IMAGE_MONGODB
-    """
+    tutor config save {unset_options}
+    {password_note}"""
     fmt.echo_info(message)

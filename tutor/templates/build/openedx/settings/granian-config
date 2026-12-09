@@ -2,8 +2,26 @@
 --host 0.0.0.0
 --port 8000
 --workers $GRANIAN_WORKERS
-# Granian defaults to hundreds of threads per wsgi worker
---blocking-threads 8
+# edx-platform and several XBlocks/libraries were not written to be
+# thread-safe: they assume one request runs at a time per worker process, an
+# assumption that held under uWSGI but breaks under Granian's default of
+# hundreds of threads per worker. Until the known concurrency bugs are fixed
+# upstream (tracked in openedx/public-engineering#583), keep one request per
+# worker process here, matching the old uWSGI behavior. Raise
+# OPENEDX_LMS_GRANIAN_WORKERS / OPENEDX_CMS_GRANIAN_WORKERS instead if you
+# need more concurrent request-handling capacity.
+#
+# TODO: raise this back to 8 (or remove the override entirely) once the
+# fixes tracked in openedx/public-engineering#583 are released.
+--blocking-threads 1
+# With only one blocking thread per worker, a worker can only ever serve one
+# request at a time. Cap accepted connections to match, so an idle
+# keep-alive connection can't sit on that one slot and starve new requests.
+--backpressure 1
+--no-http1-keep-alive
+# Give workers 30s to shut down gracefully before they're force-killed, on
+# reload or restart.
+--workers-kill-timeout 30
 # Respawn crashed workers instead of shutting down the whole server
 --respawn-failed-workers
 --static-path-route /static

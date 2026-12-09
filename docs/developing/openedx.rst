@@ -36,9 +36,11 @@ This will perform several tasks. It will:
 
 Additionally, when a local clone of edx-platform is bind-mounted, it will:
 
-* re-run setup.py,
-* clean-reinstall Node modules, and
-* regenerate static assets.
+* re-install edx-platform in editable mode, if the package metadata (``pyproject.toml``, ``setup.py``, ``setup.cfg``) changed,
+* clean-reinstall Node modules, if ``package.json``, ``package-lock.json`` or the Node.js version changed, and
+* regenerate static assets, if frontend sources, theme sources or compiled theme files changed.
+
+Steps whose inputs did not change since the previous ``launch`` are skipped. To force all of them to run again, delete the ``node_modules`` folder of your edx-platform clone.
 
 Once setup is complete, the platform will be running in the background:
 
@@ -290,7 +292,12 @@ You should then run the development server as usual, with ``start``. Every chang
 Running edx-platform unit tests
 -------------------------------
 
-It's possible to run the full set of unit tests that ship with `openedx-platform <https://github.com/openedx/openedx-platform/>`__. To do so, run a shell in the LMS development container::
+It's possible to run the full set of unit tests that ship with `openedx-platform <https://github.com/openedx/openedx-platform/>`__. These tests connect to MongoDB without credentials, so first disable MongoDB authentication::
+
+    tutor config save --set MONGODB_PASSWORD=
+    tutor dev start -d mongodb
+
+Then run a shell in the LMS development container::
 
     tutor dev run lms bash
 
@@ -311,6 +318,11 @@ Then, run unit tests with ``pytest`` commands::
     # Run tests on CMS
     export DJANGO_SETTINGS_MODULE=cms.envs.tutor.test
     pytest cms
+
+Once you are done, enable MongoDB authentication again::
+
+    tutor config save --unset MONGODB_PASSWORD
+    tutor dev reboot -d
 
 .. note::
     Getting all edx-platform unit tests to pass on Tutor is currently a work-in-progress. Some unit tests are still failing. If you manage to fix some of these, please report your findings in the `Open edX forum <https://discuss.openedx.org/tag/tutor>`__.

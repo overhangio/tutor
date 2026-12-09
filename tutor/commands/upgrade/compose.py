@@ -61,6 +61,7 @@ def upgrade_from(context: click.Context, from_release: str) -> None:
         running_release = "ulmo"
 
     if running_release == "ulmo":
+        upgrade_from_ulmo(context, config)
         running_release = "verawood"
 
     if running_release == "verawood":
@@ -239,6 +240,30 @@ def upgrade_from_quince(context: click.Context, config: Config) -> None:
     upgrade_mongodb(context, config, "7.0.28", "7.0")
 
 
+def upgrade_from_ulmo(context: click.Context, config: Config) -> None:
+    if not config["RUN_MEILISEARCH"]:
+        fmt.echo_info(
+            "You are not running Meilisearch (RUN_MEILISEARCH=false). It is your "
+            "responsibility to upgrade your Meilisearch instance to v1.36.0, which "
+            "cannot read v1.8 indexes: discard them and rebuild them by running "
+            "the init jobs."
+        )
+        return
+
+    click.echo(fmt.title("Discarding the Meilisearch v1.8 index"))
+    context.invoke(compose.stop, services=["meilisearch"])
+    context.invoke(
+        compose.run,
+        args=[
+            "meilisearch",
+            "sh",
+            "-e",
+            "-c",
+            common_upgrade.VERAWOOD_MOVE_MEILISEARCH_DATABASE_COMMAND,
+        ],
+    )
+
+
 def upgrade_mongodb(
     context: click.Context,
     config: Config,
@@ -260,6 +285,13 @@ def upgrade_mongodb(
     # Note that the DOCKER_IMAGE_MONGODB value is never saved, because we only save the
     # environment, not the configuration.
     config["DOCKER_IMAGE_MONGODB"] = f"mongo:{to_docker_version}"
+    # Intermediate versions run without authentication: they might not support it,
+    # and the admin command below does not require credentials. Like
+    # DOCKER_IMAGE_MONGODB, these values are never saved, so authentication is
+    # enabled again when the configuration is next loaded. Existing users are
+    # preserved.
+    config["MONGODB_USERNAME"] = ""
+    config["MONGODB_PASSWORD"] = ""
     tutor_env.save(context.obj.root, config)
     context.invoke(compose.start, detach=True, services=["mongodb"])
     fmt.echo_info("Waiting for mongodb to boot...")

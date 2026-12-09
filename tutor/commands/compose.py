@@ -68,12 +68,15 @@ class ComposeTaskRunner(BaseComposeTaskRunner):
         """
         return utils.docker_compose(*self._get_docker_compose_args(*command))
 
-    def docker_compose_output(self, *command: str) -> bytes:
+    def docker_compose_output(
+        self, *command: str, hidden: t.Optional[str] = None
+    ) -> bytes:
         """
         Same as the docker_compose method except that it returns the command output.
+        The `hidden` argument, such as a long script, is printed as "...".
         """
         return utils.check_output(
-            "docker", "compose", *self._get_docker_compose_args(*command)
+            "docker", "compose", *self._get_docker_compose_args(*command), hidden=hidden
         )
 
     def run_task(self, service: str, command: str) -> int:
@@ -164,6 +167,15 @@ def launch(
 {public_app_hosts}"""
         )
 
+    if context_name == "local":
+        # The dev platform does not run the Caddy container that generates certificates
+        utils.warn_https_certificates(
+            config,
+            storage=tutor_env.data_path(context.obj.root, "caddy"),
+            logs_command="tutor local logs -f caddy",
+            certificates_command="tutor local https-certificates",
+        )
+
 
 def interactive_upgrade(
     context: click.Context, interactive: bool, run_for_prod: t.Optional[bool]
@@ -245,16 +257,17 @@ def interactive_configuration(
 )
 @click.pass_context
 def upgrade(context: click.Context, from_release: t.Optional[str]) -> None:
-    fmt.echo_alert(
-        "This command only performs a partial upgrade of your Open edX platform. "
-        "To perform a full upgrade, you should run `tutor local launch` (or `tutor dev launch` "
-        "in development)."
-    )
     if from_release is None:
         from_release = tutor_env.get_env_release(context.obj.root)
     if from_release is None:
         fmt.echo_info("Your environment is already up-to-date")
     else:
+        if not (context.parent and context.parent.command.name == "launch"):
+            fmt.echo_alert(
+                "This command only performs a partial upgrade of your Open edX platform. "
+                "To perform a full upgrade, you should run `tutor local launch` (or `tutor dev launch` "
+                "in development)."
+            )
         upgrade_from(context, from_release)
     # We update the environment to update the version
     context.invoke(config_save_command)
