@@ -182,6 +182,11 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt update && apt install -y gettext rdfind
 
+# Create the "app" user, which plugins may refer to in the openedx-dockerfile-pre-assets
+# patch. Commands in this stage run as root. The user id does not matter, because files
+# are chowned when they are copied to the production stage.
+RUN useradd --no-log-init --home-dir /openedx --no-create-home --shell /bin/bash app
+
 ENV PATH=/openedx/venv/bin:./node_modules/.bin:/openedx/nodeenv/bin:${PATH}
 ENV VIRTUAL_ENV=/openedx/venv/
 ENV COMPREHENSIVE_THEME_DIRS=/openedx/themes
@@ -230,6 +235,8 @@ RUN ./manage.py cms --settings=tutor.i18n compilejsi18n
 
 {{ patch("openedx-dockerfile-pre-assets") }}
 
+USER root
+
 # Build & collect production assets. By default, only assets from the default theme
 # will be processed. This makes the docker image lighter and faster to build.
 RUN npm run postinstall  # Postinstall artifacts are stuck in nodejs-requirements layer. Create them here too.
@@ -247,9 +254,10 @@ RUN ./manage.py lms collectstatic --noinput --settings=tutor.assets && \
     # De-duplicate static assets with symlinks \
     rdfind -makesymlinks true -followsymlinks true /openedx/staticfiles/
 
-# Drop node_modules so that the production stage's COPY of /openedx/edx-platform
-# does not pull Node dependencies along with the source.
-RUN rm -rf /openedx/edx-platform/node_modules
+# Drop Node.js and its dependencies, which are only required to build assets. The empty
+# node_modules/@edx directory avoids a warning, as it is part of STATICFILES_DIRS.
+RUN rm -rf /openedx/nodeenv /openedx/edx-platform/node_modules \
+    && mkdir -p /openedx/edx-platform/node_modules/@edx
 
 ###### Production image with system and python requirements
 FROM minimal AS production
@@ -277,11 +285,12 @@ COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python /opt/python /opt/pyt
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/venv /openedx/venv
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/edx-platform /openedx/edx-platform
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/staticfiles /openedx/staticfiles
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/themes /openedx/themes
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/config /openedx/config
+# Other files, such as the ones that plugins add in the openedx-dockerfile-pre-assets patch
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --exclude=venv --exclude=edx-platform --exclude=staticfiles --exclude=.cache --from=assets /openedx /openedx
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /mnt /mnt
 
-ENV PATH=/openedx/venv/bin:${PATH}
+# Node.js paths are only populated in the development image
+ENV PATH=/openedx/venv/bin:./node_modules/.bin:/openedx/nodeenv/bin:${PATH}
 ENV VIRTUAL_ENV=/openedx/venv/
 ENV COMPREHENSIVE_THEME_DIRS=/openedx/themes
 ENV STATIC_ROOT_LMS=/openedx/staticfiles
@@ -343,9 +352,9 @@ USER app
 # Production image intentionally omits Node; see issue #1552.
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=nodejs-requirements /openedx/nodeenv /openedx/nodeenv
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=nodejs-requirements /openedx/edx-platform/node_modules /openedx/node_modules
-# Symlink node_modules so a bind-mounted edx-platform can still find them.
-RUN ln -s /openedx/node_modules /openedx/edx-platform/node_modules
-ENV PATH=./node_modules/.bin:/openedx/nodeenv/bin:${PATH}
+# Symlink node_modules such that we can bind-mount the edx-platform repository
+RUN rm -rf /openedx/edx-platform/node_modules \
+    && ln -s /openedx/node_modules /openedx/edx-platform/node_modules
 
 # Install dev python requirements
 RUN uv export --frozen --no-hashes --no-default-groups --group development | \

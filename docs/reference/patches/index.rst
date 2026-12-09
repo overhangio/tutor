@@ -335,12 +335,20 @@ Files: ``apps/openedx/settings/cms/development.py``, ``apps/openedx/settings/lms
 
 File: ``build/openedx/Dockerfile``
 
+Runs late in the ``production`` stage, as the unprivileged ``app`` user.
+Node.js is **not** available here: it only exists in the separate ``assets`` build stage.
+Plugins that need to run ``npm`` should patch :patch:`openedx-dockerfile-pre-assets` instead.
+
 .. patch:: openedx-dockerfile-final
 
 ``openedx-dockerfile-final``
 ============================
 
 File: ``build/openedx/Dockerfile``
+
+Runs at the end of the ``final`` stage, as the unprivileged ``app`` user.
+Node.js is **not** available here (the ``final`` stage inherits from ``production``).
+Plugins that need to run ``npm`` should patch :patch:`openedx-dockerfile-pre-assets` instead.
 
 .. patch:: openedx-dockerfile-git-patches-default
 
@@ -376,6 +384,15 @@ File: ``build/openedx/Dockerfile``
 =================================
 
 File: ``build/openedx/Dockerfile``
+
+Runs in the ``assets`` build stage, immediately before webpack, SCSS and
+``collectstatic``. Node.js, ``node_modules``, the Python venv, and the
+edx-platform source are all available here. This is the right place for plugins
+to run ``npm`` or otherwise extend the asset build. Commands run as ``root``;
+the stage creates an ``app`` user with no fixed uid so that ``USER app`` and
+``--chown=app:app`` keep working. Only files written under ``/openedx`` and
+``/mnt`` are carried into the production image: system packages installed with
+``apt`` and ``ENV`` instructions do not propagate.
 
 .. patch:: openedx-lms-common-settings
 
