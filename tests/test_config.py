@@ -418,10 +418,10 @@ PLUGINS:
             self.assertEqual("lms.example.org", tutor_config.get_user(root)["LMS_HOST"])
 
 
-class MongoDbCredentialsTests(unittest.TestCase):
+class DataStoreCredentialsTests(unittest.TestCase):
     """
-    Credentials of the MongoDB instance run by Tutor are generated once and stored in
-    config.yml, but only applied when Tutor actually runs MongoDB.
+    Credentials of the data stores run by Tutor are generated once and stored in
+    config.yml, but only applied when Tutor actually runs the service.
     """
 
     def load(self, user_config: str = "", **environ: str) -> tuple[Config, Config]:
@@ -437,7 +437,7 @@ class MongoDbCredentialsTests(unittest.TestCase):
                 tutor_config.save_config_file(root, tutor_config.load_minimal(root))
                 return tutor_config.get_user(root), tutor_config.load_full(root)
 
-    def test_credentials_are_generated(self) -> None:
+    def test_mongodb_credentials_are_generated(self) -> None:
         saved, config = self.load()
         password = get_typed(saved, "MONGODB_INTERNAL_PASSWORD", str)
         self.assertEqual(24, len(password))
@@ -447,7 +447,7 @@ class MongoDbCredentialsTests(unittest.TestCase):
         self.assertNotIn("MONGODB_USERNAME", saved)
         self.assertNotIn("MONGODB_PASSWORD", saved)
 
-    def test_credentials_are_stable(self) -> None:
+    def test_mongodb_credentials_are_stable(self) -> None:
         with temporary_root() as root, patch.object(fmt, "echo"):
             tutor_config.save_config_file(root, tutor_config.load_minimal(root))
             password1 = tutor_config.load_full(root)["MONGODB_PASSWORD"]
@@ -455,7 +455,7 @@ class MongoDbCredentialsTests(unittest.TestCase):
             password2 = tutor_config.load_full(root)["MONGODB_PASSWORD"]
         self.assertEqual(password1, password2)
 
-    def test_credentials_are_added_to_existing_config(self) -> None:
+    def test_mongodb_credentials_are_added_to_existing_config(self) -> None:
         _saved, config = self.load("LMS_HOST: lms.example.org\n")
         self.assertEqual("openedx", config["MONGODB_USERNAME"])
         self.assertEqual(24, len(get_typed(config, "MONGODB_PASSWORD", str)))
@@ -501,7 +501,7 @@ class MongoDbCredentialsTests(unittest.TestCase):
                     files[path] = f.read()
         return config, files
 
-    def test_credentials_are_rendered(self) -> None:
+    def test_mongodb_credentials_are_rendered(self) -> None:
         config, files = self.render()
         password = config["MONGODB_PASSWORD"]
         settings = files["apps/openedx/settings/lms/production.py"]
@@ -533,8 +533,76 @@ class MongoDbCredentialsTests(unittest.TestCase):
         self.assertIn('args: ["mongod", "--storageEngine", "wiredTiger"]', deployments)
         self.assertNotIn('command: ["bash", "/openedx/mongodb/', deployments)
 
-    def test_entrypoint_is_not_altered_by_rendering(self) -> None:
+    def test_mongodb_entrypoint_is_not_altered_by_rendering(self) -> None:
         _saved, config = self.load()
         rendered = env.render_file(config, "apps", "mongodb", "entrypoint.sh")
         raw = env.read_core_template_file("apps", "mongodb", "entrypoint.sh")
         self.assertEqual(raw.strip(), rendered.strip())
+
+    def test_redis_credentials_are_generated(self) -> None:
+        saved, config = self.load()
+        password = get_typed(saved, "REDIS_INTERNAL_PASSWORD", str)
+        self.assertEqual(24, len(password))
+        self.assertEqual("default", config["REDIS_USERNAME"])
+        self.assertEqual(password, config["REDIS_PASSWORD"])
+        # Derived values are never written to config.yml
+        self.assertNotIn("REDIS_USERNAME", saved)
+        self.assertNotIn("REDIS_PASSWORD", saved)
+
+    def test_redis_credentials_are_stable(self) -> None:
+        with temporary_root() as root, patch.object(fmt, "echo"):
+            tutor_config.save_config_file(root, tutor_config.load_minimal(root))
+            password1 = tutor_config.load_full(root)["REDIS_PASSWORD"]
+            tutor_config.save_config_file(root, tutor_config.load_minimal(root))
+            password2 = tutor_config.load_full(root)["REDIS_PASSWORD"]
+        self.assertEqual(password1, password2)
+
+    def test_redis_credentials_are_added_to_existing_config(self) -> None:
+        _saved, config = self.load("LMS_HOST: lms.example.org\n")
+        self.assertEqual("default", config["REDIS_USERNAME"])
+        self.assertEqual(24, len(get_typed(config, "REDIS_PASSWORD", str)))
+
+    def test_external_redis_without_credentials(self) -> None:
+        _saved, config = self.load("RUN_REDIS: false\n")
+        self.assertEqual("", config["REDIS_USERNAME"])
+        self.assertEqual("", config["REDIS_PASSWORD"])
+
+    def test_external_redis_disabled_from_environment(self) -> None:
+        _saved, config = self.load(TUTOR_RUN_REDIS="false")
+        self.assertEqual("", config["REDIS_USERNAME"])
+        self.assertEqual("", config["REDIS_PASSWORD"])
+
+    def test_external_redis_credentials_are_preserved(self) -> None:
+        _saved, config = self.load(
+            "RUN_REDIS: false\nREDIS_USERNAME: admin\nREDIS_PASSWORD: secret\n"
+        )
+        self.assertEqual("admin", config["REDIS_USERNAME"])
+        self.assertEqual("secret", config["REDIS_PASSWORD"])
+
+    def test_redis_credentials_are_rendered(self) -> None:
+        _saved, config = self.load()
+        password = config["REDIS_PASSWORD"]
+        redis_conf = env.render_file(config, "apps", "redis", "redis.conf")
+        self.assertIn(f'requirepass "{password}"', redis_conf)
+        settings = env.render_file(
+            config, "apps", "openedx", "settings", "lms", "production.py"
+        )
+        self.assertIn(
+            f'EVENT_BUS_REDIS_CONNECTION_URL = "redis://default:{password}@redis:6379/"',
+            settings,
+        )
+        self.assertIn(f"redis://default:{password}@redis:6379/1", settings)
+        lms_env = env.render_file(config, "apps", "openedx", "config", "lms.env.yml")
+        self.assertIn('CELERY_BROKER_USER: "default"', lms_env)
+        self.assertIn(f'CELERY_BROKER_PASSWORD: "{password}"', lms_env)
+
+    def test_redis_without_password_is_not_protected(self) -> None:
+        _saved, config = self.load("RUN_REDIS: false\n")
+        redis_conf = env.render_file(config, "apps", "redis", "redis.conf")
+        self.assertNotIn("requirepass", redis_conf)
+        settings = env.render_file(
+            config, "apps", "openedx", "settings", "lms", "production.py"
+        )
+        self.assertIn(
+            'EVENT_BUS_REDIS_CONNECTION_URL = "redis://@redis:6379/"', settings
+        )
