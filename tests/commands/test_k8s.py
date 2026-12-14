@@ -8,6 +8,8 @@ from tutor import config as tutor_config
 from tutor import env, serialize
 from tutor.commands import k8s
 from tutor.commands.k8s import K8sTaskRunner
+from tutor.commands.upgrade import compose as compose_upgrade
+from tutor.commands.upgrade import k8s as k8s_upgrade
 from tutor.exceptions import TutorError
 from tutor.types import Config
 
@@ -146,3 +148,39 @@ class K8sTests(unittest.TestCase, TestCommandMixin):
             "reindex_course --active",
             env.render_file(config, "jobs", "init", "cms.sh"),
         )
+
+    def test_verawood_reindex_courses_alert(self) -> None:
+        config = _config()
+        with patch("tutor.fmt.echo_alert") as echo_alert:
+            k8s_upgrade.verawood_reindex_courses_alert(config)
+            echo_alert.assert_not_called()
+
+            config["OPENEDX_INIT_REINDEX_COURSES"] = False
+            k8s_upgrade.verawood_reindex_courses_alert(config)
+            self.assertIn(
+                "tutor k8s exec cms ./manage.py cms reindex_course --active",
+                echo_alert.call_args.args[0],
+            )
+
+            config["OPENEDX_REINDEX_COURSES_SCHEDULE"] = "0 1 * * *"
+            k8s_upgrade.verawood_reindex_courses_alert(config)
+            self.assertIn(
+                "--from=cronjob/cms-reindex-courses", echo_alert.call_args.args[0]
+            )
+
+    def test_verawood_reindex_courses_alert_compose(self) -> None:
+        config = _config()
+        config["OPENEDX_INIT_REINDEX_COURSES"] = False
+        for name in ["local", "dev"]:
+            context = MagicMock()
+            context.obj.NAME = name
+            with (
+                patch("tutor.fmt.echo_alert") as echo_alert,
+                patch("tutor.fmt.echo_info"),
+            ):
+                config["RUN_MEILISEARCH"] = False
+                compose_upgrade.upgrade_from_ulmo(context, config)
+            self.assertIn(
+                f"tutor {name} run cms ./manage.py cms reindex_course --active",
+                echo_alert.call_args.args[0],
+            )

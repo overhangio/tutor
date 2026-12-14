@@ -333,6 +333,7 @@ def upgrade_from_ulmo(config: Config) -> None:
             "cannot read v1.8 indexes: discard them and rebuild them by running "
             "the init jobs."
         )
+        verawood_reindex_courses_alert(config)
         return
 
     # The Ulmo meilisearch pod is still running at this point, so we can move its
@@ -363,6 +364,20 @@ its volume and launch again. The index will be rebuilt during launch:
         )
     else:
         k8s.delete_resources(config, resources=["deployments"], name="meilisearch")
+    verawood_reindex_courses_alert(config)
+
+
+def verawood_reindex_courses_alert(config: Config) -> None:
+    if config["OPENEDX_REINDEX_COURSES_SCHEDULE"]:
+        # Run the scheduled reindex job now, instead of in a cms pod that serves requests
+        command = (
+            f"kubectl --namespace {k8s.k8s_namespace(config)} create job "
+            "--from=cronjob/cms-reindex-courses cms-reindex-courses-upgrade\n\n"
+            "or wait for the next scheduled run of the cms-reindex-courses CronJob."
+        )
+    else:
+        command = "tutor k8s exec cms ./manage.py cms reindex_course --active"
+    common_upgrade.verawood_reindex_courses_alert(config, command)
 
 
 def upgrade_mongodb(
