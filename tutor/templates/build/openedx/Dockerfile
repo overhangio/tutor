@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt install -y build-essential ca-certificates curl git language-pack-en
 ENV LC_ALL=en_US.UTF-8
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
 ARG PIP_COMMAND="uv pip"
 
 # Keep the uv/pip cache in /openedx/.cache in every stage: build stages mount a shared
@@ -46,7 +46,7 @@ FROM minimal AS python
 # Download a prebuilt, standalone CPython with uv instead of compiling it from source
 # https://docs.astral.sh/uv/concepts/python-versions/
 # https://www.python.org/downloads/
-ARG PYTHON_VERSION=3.12.13
+ARG PYTHON_VERSION=3.12.16
 ENV UV_PYTHON_INSTALL_DIR=/opt/python
 ENV UV_PYTHON_PREFERENCE=only-managed
 RUN uv python install $PYTHON_VERSION
