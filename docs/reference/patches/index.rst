@@ -98,6 +98,15 @@ A file used to extend or override the Granian configuration.
 
 Check the Granian documentation for the `list of available options <https://github.com/emmett-framework/granian>`__.
 
+.. patch:: k8s-cronjobs
+
+``k8s-cronjobs``
+================
+
+File: ``k8s/cronjobs.yml``
+
+Add Kubernetes ``CronJob`` resources here. Like other Tutor resources, they are created by ``tutor k8s start`` and deleted by ``tutor k8s stop``. Jobs spawned by a CronJob do not block ``tutor k8s do`` commands.
+
 .. patch:: k8s-deployments
 
 ``k8s-deployments``
