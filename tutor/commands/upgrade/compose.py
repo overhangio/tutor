@@ -245,6 +245,10 @@ def upgrade_from_ulmo(context: click.Context, config: Config) -> None:
             "cannot read v1.8 indexes: discard them and rebuild them by running "
             "the init jobs."
         )
+        common_upgrade.verawood_reindex_courses_alert(
+            config,
+            f"tutor {context.obj.NAME} run cms ./manage.py cms reindex_course --active",
+        )
         return
 
     click.echo(fmt.title("Discarding the Meilisearch v1.8 index"))
@@ -258,6 +262,10 @@ def upgrade_from_ulmo(context: click.Context, config: Config) -> None:
             "-c",
             common_upgrade.VERAWOOD_MOVE_MEILISEARCH_DATABASE_COMMAND,
         ],
+    )
+    common_upgrade.verawood_reindex_courses_alert(
+        config,
+        f"tutor {context.obj.NAME} run cms ./manage.py cms reindex_course --active",
     )
 
 
