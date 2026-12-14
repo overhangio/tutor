@@ -140,3 +140,19 @@ case "$version" in
         ;;
 esac
 """
+
+
+def verawood_reindex_courses_alert(config: Config, reindex_command: str) -> None:
+    """
+    The init jobs rebuild the courseware index that the Verawood upgrade discards,
+    unless OPENEDX_INIT_REINDEX_COURSES is false: then it must be rebuilt separately.
+    """
+    if get_typed(config, "OPENEDX_INIT_REINDEX_COURSES", bool):
+        return
+    fmt.echo_alert(
+        f"""OPENEDX_INIT_REINDEX_COURSES is false, so launch will not rebuild the courseware
+search index that the Meilisearch upgrade discards, and course search will stay empty until
+courses are reindexed. Once Meilisearch is upgraded and the platform is running, run:
+
+    {reindex_command}"""
+    )
