@@ -20,6 +20,32 @@ instructions, because git commits are used to generate release notes:
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-22.0.5'></a>
+## v22.0.5 (2026-12-14)
+
+- [Improvement] Warn the user about the Let's Encrypt rate limits at the end of `tutor local launch` and `tutor k8s launch`, when Caddy generates SSL/TLS certificates. Caddy requests one certificate per domain name, including the ones added by plugins, so that these limits are reached sooner as the number of domain names grows, in particular when the Caddy data is deleted on every re-installation. Document how to troubleshoot "rateLimited" errors, and how to use the Let's Encrypt staging environment for testing. (by @Abdul-Muqadim-Arbisoft)
+
+- [Bugfix] Fix the sdist filename passed to twine being corrupted by GNU make >= 4.4 in the `test-pythonpackage` and `release` Makefile targets. (by @Faraz32123)
+
+- [Feature] Add the `OPENEDX_INIT_REINDEX_COURSES` setting (default: `true`). Set it to `false` to skip the synchronous `reindex_course --active` step of CMS init, which can make every launch very slow on instances with many courses. Courses must then be reindexed on a schedule or by hand, including after upgrading from Ulmo: the upgrade prints the command to run. (by @ahmed-arb)
+- [Feature] Add the `OPENEDX_REINDEX_COURSES_SCHEDULE` setting (default: `""`). When set to a cron expression, `tutor k8s start` creates a `cms-reindex-courses` CronJob that reindexes active courses on that schedule. Also add the `k8s-cronjobs` patch. `tutor k8s stop` now also deletes CronJobs created by Tutor and its plugins; `tutor k8s start` recreates them. Jobs spawned by CronJobs no longer block `tutor k8s do` commands. (by @ahmed-arb)
+
+- [Bugfix] Fix the lms and cms containers being killed for lack of memory on hosts with a very high limit on open files, such as Kubernetes nodes running Ubuntu 26.04, by setting the uWSGI `max-fd` option to 65536. (by @Abdul-Muqadim-Arbisoft)
+
+- [Feature] Add the `tutor local https-certificates` and `tutor k8s https-certificates` commands, which list the SSL/TLS certificates that Caddy has obtained, with their expiration and renewal dates, and the domain names for which Caddy has yet to request a certificate. (by @Abdul-Muqadim-Arbisoft)
+
+- [Improvement] Speed up `tutor dev launch` and `tutor local launch` with a bind-mounted edx-platform by skipping `pip install -e .`, `npm clean-install` and `npm run build-dev` when their inputs did not change since the previous launch. To force them to run again, delete the `node_modules` folder of your edx-platform clone. (by @ahmed-arb)
+
+- [Security] Fix the handling of user-provided arguments in `tutor local/dev/k8s do` jobs. Plugin developers who implement their own `do` jobs should escape user-provided values with `tutor.env.escape_template`, as documented in the `CLI_DO_COMMANDS` filter. (by @Abdul-Muqadim-Arbisoft)
+
+- [Bugfix] When upgrading from Ulmo, move the Meilisearch v1.8 index aside so that Meilisearch v1.36.0 can start. Previously, `launch` failed before running the database migrations while the platform still looked healthy. The index is rebuilt during `launch`, except for tutor-forum users, who must then run `tutor local run lms ./manage.py lms rebuild_forum_indices` (or `tutor k8s exec lms ...`). The old index is kept in the Meilisearch volume for rollback and can be deleted once the upgrade succeeds. If you already launched Verawood and Meilisearch restart-loops, run `tutor local upgrade --from ulmo` then `tutor local launch`; on Kubernetes, run `tutor k8s stop`, delete the `meilisearch` PVC, then run `tutor k8s launch`. (by @ahmed-arb)
+
+- [Bugfix] Stop `tutor local/dev/k8s launch` from warning that it "only performs a partial upgrade" when upgrading from an older release. (by @ahmed-arb)
+
+- [Security] Upgrade Django to 5.2.20 in the `openedx` image to get the [December 2026 security fixes](https://www.djangoproject.com/weblog/2026/dec/02/security-releases/), until edx-platform pins it. (by @CodeWithEmad)
+
+- [Security] Upgrade Python to v3.12.16 in the `openedx` image to fix CVE-2026-19445, and pyenv to v2.8.15, which can build it. (by @valkrypton)
+
 <a id='changelog-22.0.4'></a>
 ## v22.0.4 (2026-11-03)
 
