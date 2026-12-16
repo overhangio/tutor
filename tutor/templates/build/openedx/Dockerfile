@@ -172,6 +172,93 @@ RUN --mount=type=bind,from=edx-platform,source=/package.json,target=/openedx/edx
     --mount=type=cache,target=/root/.npm,sharing=shared \
     npm clean-install --no-audit --registry=$NPM_REGISTRY
 
+###### Build assets (webpack, sass, collectstatic) in a dedicated stage so that
+###### node/nodeenv and node_modules do not leak into the production image.
+FROM python-requirements AS assets
+
+# gettext provides msgfmt (compile_xblock_translations / compilemessages).
+# rdfind de-duplicates /openedx/staticfiles after collectstatic.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt update && apt install -y gettext rdfind
+
+# Create the "app" user, which plugins may refer to in the openedx-dockerfile-pre-assets
+# patch. Commands in this stage run as root. The user id does not matter, because files
+# are chowned when they are copied to the production stage.
+RUN useradd --no-log-init --home-dir /openedx --no-create-home --shell /bin/bash app
+
+ENV PATH=/openedx/venv/bin:./node_modules/.bin:/openedx/nodeenv/bin:${PATH}
+ENV VIRTUAL_ENV=/openedx/venv/
+ENV COMPREHENSIVE_THEME_DIRS=/openedx/themes
+ENV STATIC_ROOT_LMS=/openedx/staticfiles
+ENV STATIC_ROOT_CMS=/openedx/staticfiles/studio
+
+COPY --link --from=edx-platform / /openedx/edx-platform
+COPY --link --from=nodejs-requirements /openedx/nodeenv /openedx/nodeenv
+COPY --link --from=nodejs-requirements /openedx/edx-platform/node_modules /openedx/edx-platform/node_modules
+
+WORKDIR /openedx/edx-platform
+
+{# Install auto-mounted directories as Python packages. #}
+{% for name in iter_mounted_directories(MOUNTS, "openedx") %}
+COPY --link --from=mnt-{{ name }} / /mnt/{{ name }}
+RUN $PIP_COMMAND install -e "/mnt/{{ name }}"
+{% endfor %}
+
+# We install edx-platform here because it creates an egg-info folder in the current
+# repo. We need both the source code and the virtualenv to run this command.
+RUN $PIP_COMMAND install -e .
+
+# Create folder that will store lms/cms.env.yml files, as well as
+# the tutor-specific settings files.
+RUN mkdir -p /openedx/config ./lms/envs/tutor ./cms/envs/tutor
+COPY revisions.yml /openedx/config/
+ENV LMS_CFG=/openedx/config/lms.env.yml
+ENV CMS_CFG=/openedx/config/cms.env.yml
+ENV REVISION_CFG=/openedx/config/revisions.yml
+COPY settings/lms/*.py ./lms/envs/tutor/
+COPY settings/cms/*.py ./cms/envs/tutor/
+
+# Pull latest translations via atlas
+RUN make clean_translations
+RUN ./manage.py lms --settings=tutor.i18n pull_plugin_translations --verbose --repository='{{ ATLAS_REPOSITORY }}' --revision='{{ ATLAS_REVISION }}' {{ ATLAS_OPTIONS }}
+RUN ./manage.py lms --settings=tutor.i18n pull_xblock_translations --repository='{{ ATLAS_REPOSITORY }}' --revision='{{ ATLAS_REVISION }}' {{ ATLAS_OPTIONS }}
+RUN atlas pull --repository='{{ ATLAS_REPOSITORY }}' --revision='{{ ATLAS_REVISION }}' {{ ATLAS_OPTIONS }} \
+    translations/edx-platform/conf/locale:conf/locale \
+    translations/studio-frontend/src/i18n/messages:conf/plugins-locale/studio-frontend
+RUN ./manage.py lms --settings=tutor.i18n compile_xblock_translations
+RUN ./manage.py cms --settings=tutor.i18n compile_xblock_translations
+RUN ./manage.py lms --settings=tutor.i18n compile_plugin_translations
+RUN ./manage.py lms --settings=tutor.i18n compilemessages -v1
+RUN ./manage.py lms --settings=tutor.i18n compilejsi18n
+RUN ./manage.py cms --settings=tutor.i18n compilejsi18n
+
+{{ patch("openedx-dockerfile-pre-assets") }}
+
+USER root
+
+# Build & collect production assets. By default, only assets from the default theme
+# will be processed. This makes the docker image lighter and faster to build.
+RUN npm run postinstall  # Postinstall artifacts are stuck in nodejs-requirements layer. Create them here too.
+RUN npm run compile-sass -- --skip-themes
+RUN npm run webpack
+
+# Now that the default theme is built, build any custom themes
+COPY ./themes/ /openedx/themes
+RUN npm run compile-sass -- --skip-default
+
+# and finally, collect assets for the production image,
+# de-duping assets with symlinks.
+RUN ./manage.py lms collectstatic --noinput --settings=tutor.assets && \
+    ./manage.py cms collectstatic --noinput --settings=tutor.assets && \
+    # De-duplicate static assets with symlinks \
+    rdfind -makesymlinks true -followsymlinks true /openedx/staticfiles/
+
+# Drop Node.js and its dependencies, which are only required to build assets. The empty
+# node_modules/@edx directory avoids a warning, as it is part of STATICFILES_DIRS.
+RUN rm -rf /openedx/nodeenv /openedx/edx-platform/node_modules \
+    && mkdir -p /openedx/edx-platform/node_modules/@edx
+
 ###### Production image with system and python requirements
 FROM minimal AS production
 
@@ -194,21 +281,23 @@ USER ${APP_USER_ID}
 # since Linux's username->userid mapping is stored in a file (/etc/passwd), it means that we must
 # --chown with an integer user id ($APP_USER_ID) rather the a username (app).
 
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=edx-platform / /openedx/edx-platform
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python /opt/python /opt/python
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python-requirements /openedx/venv /openedx/venv
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python-requirements /mnt /mnt
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=nodejs-requirements /openedx/nodeenv /openedx/nodeenv
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=nodejs-requirements /openedx/edx-platform/node_modules /openedx/node_modules
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/venv /openedx/venv
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/edx-platform /openedx/edx-platform
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/staticfiles /openedx/staticfiles
+# Other files, such as the ones that plugins add in the openedx-dockerfile-pre-assets patch
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --exclude=venv --exclude=edx-platform --exclude=staticfiles --exclude=.cache --from=assets /openedx /openedx
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /mnt /mnt
 
-# Symlink node_modules such that we can bind-mount the edx-platform repository
-RUN ln -s /openedx/node_modules /openedx/edx-platform/node_modules
-
+# Node.js paths are only populated in the development image
 ENV PATH=/openedx/venv/bin:./node_modules/.bin:/openedx/nodeenv/bin:${PATH}
 ENV VIRTUAL_ENV=/openedx/venv/
 ENV COMPREHENSIVE_THEME_DIRS=/openedx/themes
 ENV STATIC_ROOT_LMS=/openedx/staticfiles
 ENV STATIC_ROOT_CMS=/openedx/staticfiles/studio
+ENV LMS_CFG=/openedx/config/lms.env.yml
+ENV CMS_CFG=/openedx/config/cms.env.yml
+ENV REVISION_CFG=/openedx/config/revisions.yml
 
 WORKDIR /openedx/edx-platform
 
@@ -218,63 +307,14 @@ WORKDIR /openedx/edx-platform
 ENV UV_NO_CACHE=1
 ENV PIP_NO_CACHE_DIR=1
 
-{# Install auto-mounted directories as Python packages. #}
-{% for name in iter_mounted_directories(MOUNTS, "openedx") %}
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=mnt-{{ name }} / /mnt/{{ name }}
-RUN $PIP_COMMAND install -e "/mnt/{{ name }}"
-{% endfor %}
-
-# We install edx-platform here because it creates an egg-info folder in the current
-# repo. We need both the source code and the virtualenv to run this command.
-RUN $PIP_COMMAND install -e .
-
-# Create folder that will store lms/cms.env.yml files, as well as
-# the tutor-specific settings files.
-RUN mkdir -p /openedx/config ./lms/envs/tutor ./cms/envs/tutor
-COPY --chown=app:app revisions.yml /openedx/config/
-ENV LMS_CFG=/openedx/config/lms.env.yml
-ENV CMS_CFG=/openedx/config/cms.env.yml
-ENV REVISION_CFG=/openedx/config/revisions.yml
-COPY --chown=app:app settings/lms/*.py ./lms/envs/tutor/
-COPY --chown=app:app settings/cms/*.py ./cms/envs/tutor/
-
-# Pull latest translations via atlas
-RUN make clean_translations
-RUN ./manage.py lms --settings=tutor.i18n pull_plugin_translations --verbose --repository='{{ ATLAS_REPOSITORY }}' --revision='{{ ATLAS_REVISION }}' {{ ATLAS_OPTIONS }}
-RUN ./manage.py lms --settings=tutor.i18n pull_xblock_translations --repository='{{ ATLAS_REPOSITORY }}' --revision='{{ ATLAS_REVISION }}' {{ ATLAS_OPTIONS }}
-RUN atlas pull --repository='{{ ATLAS_REPOSITORY }}' --revision='{{ ATLAS_REVISION }}' {{ ATLAS_OPTIONS }} \
-    translations/edx-platform/conf/locale:conf/locale \
-    translations/studio-frontend/src/i18n/messages:conf/plugins-locale/studio-frontend
-RUN ./manage.py lms --settings=tutor.i18n compile_xblock_translations
-RUN ./manage.py cms --settings=tutor.i18n compile_xblock_translations
-RUN ./manage.py lms --settings=tutor.i18n compile_plugin_translations
-RUN ./manage.py lms --settings=tutor.i18n compilemessages -v1
-RUN ./manage.py lms --settings=tutor.i18n compilejsi18n
-RUN ./manage.py cms --settings=tutor.i18n compilejsi18n
-
 # Copy scripts
 COPY --chown=app:app ./bin /openedx/bin
 RUN chmod a+x /openedx/bin/*
 ENV PATH=/openedx/bin:${PATH}
 
-{{ patch("openedx-dockerfile-pre-assets") }}
-
-# Build & collect production assets. By default, only assets from the default theme
-# will be processed. This makes the docker image lighter and faster to build.
-RUN npm run postinstall  # Postinstall artifacts are stuck in nodejs-requirements layer. Create them here too.
-RUN npm run compile-sass -- --skip-themes
-RUN npm run webpack
-
-# Now that the default theme is built, build any custom themes
-COPY --chown=app:app ./themes/ /openedx/themes
-RUN npm run compile-sass -- --skip-default
-
-# and finally, collect assets for the production image,
-# de-duping assets with symlinks.
-RUN ./manage.py lms collectstatic --noinput --settings=tutor.assets && \
-    ./manage.py cms collectstatic --noinput --settings=tutor.assets && \
-    # De-duplicate static assets with symlinks \
-    rdfind -makesymlinks true -followsymlinks true /openedx/staticfiles/
+# Pre-create the user's cache dir so that later BuildKit cache mounts
+# (e.g. the dev stage's uv mount) do not leave the parent root-owned.
+RUN mkdir -p /openedx/.cache
 
 # Create a data directory, which might be used (or not)
 RUN mkdir /openedx/data
@@ -307,6 +347,14 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt update && \
     apt install -y vim iputils-ping dnsutils telnet
 USER app
+
+# Restore Node for dev-time asset work (`npm run build-dev`, theme editing).
+# Production image intentionally omits Node; see issue #1552.
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=nodejs-requirements /openedx/nodeenv /openedx/nodeenv
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=nodejs-requirements /openedx/edx-platform/node_modules /openedx/node_modules
+# Symlink node_modules such that we can bind-mount the edx-platform repository
+RUN rm -rf /openedx/edx-platform/node_modules \
+    && ln -s /openedx/node_modules /openedx/edx-platform/node_modules
 
 # Install dev python requirements
 RUN uv export --frozen --no-hashes --no-default-groups --group development | \
