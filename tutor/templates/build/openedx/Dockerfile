@@ -218,6 +218,11 @@ WORKDIR /openedx/edx-platform
 ENV UV_NO_CACHE=1
 ENV PIP_NO_CACHE_DIR=1
 
+# edx-platform runs its scripts (e.g. compile-sass) with "uv run", which first syncs the
+# virtualenv to uv.lock. That would silently revert editable installs of mounted packages
+# and any other package that we install at a version that differs from the lock.
+ENV UV_NO_SYNC=1
+
 {# Install auto-mounted directories as Python packages. #}
 {% for name in iter_mounted_directories(MOUNTS, "openedx") %}
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=mnt-{{ name }} / /mnt/{{ name }}
