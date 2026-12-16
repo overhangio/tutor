@@ -487,6 +487,13 @@ class Filters:
     #:   regular expression. For instance: ``("openedx", r".*xblock.*")``.
     MOUNTED_DIRECTORIES: Filter[list[tuple[str, str]], []] = Filter()
 
+    #: Language codes offered as choices for the ``LANGUAGE_CODE`` setting during
+    #: interactive configuration. Plugins may add codes for additional translations
+    #: with ``add_item`` or ``add_items``.
+    #:
+    #: :parameter list[str] language_codes: list of Open edX language codes.
+    OPENEDX_LANGUAGE_CODES: Filter[list[str], []] = Filter()
+
     #: List of plugin indexes that are loaded when we run ``tutor plugins update``. By
     #: default, the plugin indexes are stored in the user configuration. This filter makes
     #: it possible to extend and modify this list with plugins.
