@@ -140,12 +140,12 @@ class K8sTests(unittest.TestCase, TestCommandMixin):
     def test_init_reindex_courses(self) -> None:
         config = _config()
         self.assertIn(
-            "reindex_course --active",
+            'call_command("reindex_course", "--active")',
             env.render_file(config, "jobs", "init", "cms.sh"),
         )
         config["OPENEDX_INIT_REINDEX_COURSES"] = False
         self.assertNotIn(
-            "reindex_course --active",
+            'call_command("reindex_course", "--active")',
             env.render_file(config, "jobs", "init", "cms.sh"),
         )
 
