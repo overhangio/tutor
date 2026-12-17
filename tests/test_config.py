@@ -54,6 +54,34 @@ class ConfigTests(unittest.TestCase):
 
         self.assertEqual(config1, config2)
 
+    @unittest.skipIf(os.name == "nt", "POSIX file permissions")
+    @patch.object(fmt, "echo")
+    def test_save_config_file_permissions(self, _: Mock) -> None:
+        with temporary_root() as root:
+            config = tutor_config.load_minimal(root)
+            path = tutor_config.config_path(root)
+            umask = os.umask(0o022)
+            try:
+                # New file
+                tutor_config.save_config_file(root, config)
+                self.assertEqual(0o600, os.stat(path).st_mode & 0o777)
+                # Existing file with permissive mode
+                os.chmod(path, 0o644)
+                tutor_config.save_config_file(root, config)
+                self.assertEqual(0o600, os.stat(path).st_mode & 0o777)
+            finally:
+                os.umask(umask)
+            self.assertEqual(config, tutor_config.load_minimal(root))
+
+    @patch.object(fmt, "echo")
+    def test_save_config_file_chmod_failure(self, _: Mock) -> None:
+        with temporary_root() as root:
+            config = tutor_config.load_minimal(root)
+            tutor_config.save_config_file(root, config)
+            with patch.object(os, "chmod", side_effect=PermissionError):
+                tutor_config.save_config_file(root, config)
+            self.assertEqual(config, tutor_config.load_minimal(root))
+
     def test_interactive(self) -> None:
         def mock_prompt(*_args: None, **kwargs: str) -> str:
             return kwargs["default"]

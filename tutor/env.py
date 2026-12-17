@@ -338,6 +338,12 @@ def save(root: str, config: Config) -> None:
     Save the full environment, including version information.
     """
     root_env = pathjoin(root)
+    # Rendered files contain secrets. They keep their default mode because they
+    # are bind-mounted in containers that run with a different UID, but the
+    # environment directory itself is made accessible to the owner only.
+    # Containers are not affected, as they do not traverse the host directory.
+    utils.ensure_directory_exists(root_env)
+    utils.restrict_permissions(root_env, 0o700)
     for src, dst in hooks.Filters.ENV_TEMPLATE_TARGETS.iterate():
         save_all_from(src, os.path.join(root_env, dst), config)
 

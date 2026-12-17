@@ -296,12 +296,22 @@ def save_config_file(
     renders to the same result.
     """
     path = config_path(root)
+    # The configuration contains secrets: it must be readable by the owner only.
+    # Existing files are restricted even when there is nothing to write, and
+    # before any secret is written to them. New files are created restricted.
+    if os.path.exists(path):
+        utils.restrict_permissions(path, 0o600)
     document, layout = load_config_document(path)
     if not update_config_document(document, config, set(explicit or [])):
         # Nothing changed: leave the file alone, mtime included.
         return
     utils.ensure_file_directory_exists(path)
-    with open(path, "w", encoding="utf-8") as of:
+    with open(
+        path,
+        "w",
+        encoding="utf-8",
+        opener=lambda p, flags: os.open(p, flags, 0o600),
+    ) as of:
         serialize.dump_round_trip(document, of, layout)
     fmt.echo_info(f"Configuration saved to {path}")
 
