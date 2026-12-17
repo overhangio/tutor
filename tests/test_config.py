@@ -7,7 +7,7 @@ import click
 
 from tests.helpers import PluginsTestCase, temporary_root
 from tutor import config as tutor_config
-from tutor import env, fmt, hooks, interactive, utils
+from tutor import env, fmt, hooks, interactive, serialize, utils
 from tutor.commands import (
     compose,  # noqa: F401  # defines the "iter_mounts" template variable
 )
@@ -494,6 +494,7 @@ class DataStoreCredentialsTests(unittest.TestCase):
             for path in [
                 "apps/openedx/settings/lms/production.py",
                 "local/docker-compose.yml",
+                "dev/docker-compose.yml",
                 "k8s/deployments.yml",
                 "kustomization.yml",
             ]:
@@ -521,6 +522,32 @@ class DataStoreCredentialsTests(unittest.TestCase):
         self.assertIn("name: mongodb-config", deployments)
         self.assertIn("apps/mongodb/entrypoint.sh", files["kustomization.yml"])
 
+        # edx-platform unit tests read their credentials from the MongoDB URI
+        dev_compose = serialize.load(files["dev/docker-compose.yml"])
+        for service in ["lms", "cms"]:
+            self.assertEqual(
+                f"mongodb://openedx:{password}@mongodb:27017/?authSource=admin",
+                dev_compose["services"][service]["environment"][
+                    "EDXAPP_TEST_MONGO_HOST"
+                ],
+            )
+
+    def test_mongodb_test_uri_escapes_credentials(self) -> None:
+        _config, files = self.render(
+            "MONGODB_USERNAME: ad/min\nMONGODB_PASSWORD: p@ss:w$rd\n"
+        )
+        dev_compose = serialize.load(files["dev/docker-compose.yml"])
+        self.assertEqual(
+            "mongodb://ad%2Fmin:p%40ss%3Aw%24rd@mongodb:27017/?authSource=admin",
+            dev_compose["services"]["lms"]["environment"]["EDXAPP_TEST_MONGO_HOST"],
+        )
+
+    def test_mongodb_test_uri_is_not_set_for_external_mongodb(self) -> None:
+        _config, files = self.render(
+            "RUN_MONGODB: false\nMONGODB_USERNAME: admin\nMONGODB_PASSWORD: secret\n"
+        )
+        self.assertNotIn("EDXAPP_TEST_MONGO_HOST", files["dev/docker-compose.yml"])
+
     def test_mongodb_without_password_runs_without_authentication(self) -> None:
         # Users can opt out by setting an empty password
         config, files = self.render('MONGODB_PASSWORD: ""\n')
@@ -532,6 +559,7 @@ class DataStoreCredentialsTests(unittest.TestCase):
         deployments = files["k8s/deployments.yml"]
         self.assertIn('args: ["mongod", "--storageEngine", "wiredTiger"]', deployments)
         self.assertNotIn('command: ["bash", "/openedx/mongodb/', deployments)
+        self.assertNotIn("EDXAPP_TEST_MONGO_HOST", files["dev/docker-compose.yml"])
 
     def test_mongodb_entrypoint_is_not_altered_by_rendering(self) -> None:
         _saved, config = self.load()
