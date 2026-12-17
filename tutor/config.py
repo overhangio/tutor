@@ -276,7 +276,17 @@ def convert_json2yml(root: str) -> None:
 def save_config_file(root: str, config: Config) -> None:
     path = config_path(root)
     utils.ensure_file_directory_exists(path)
-    with open(path, "w", encoding="utf-8") as of:
+    # The configuration contains secrets: it must be readable by the owner only.
+    # New files are created with restricted permissions, and existing files are
+    # restricted before any secret is written to them.
+    if os.path.exists(path):
+        utils.restrict_permissions(path, 0o600)
+    with open(
+        path,
+        "w",
+        encoding="utf-8",
+        opener=lambda p, flags: os.open(p, flags, 0o600),
+    ) as of:
         serialize.dump(config, of)
     fmt.echo_info(f"Configuration saved to {path}")
 

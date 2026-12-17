@@ -69,6 +69,22 @@ def ensure_directory_exists(path: str) -> None:
         os.makedirs(path)
 
 
+def restrict_permissions(path: str, mode: int) -> None:
+    """
+    Set the permissions of a file or directory that contains secrets.
+
+    Failure is not fatal, for instance when the path belongs to another user or
+    when the filesystem does not support permissions.
+    """
+    try:
+        os.chmod(path, mode)
+    except OSError as e:
+        fmt.echo_alert(
+            f"Could not restrict the permissions of {path} to {mode:o}: {e}. "
+            "This path contains secrets: make sure that it is not readable by other users."
+        )
+
+
 def random_string(length: int) -> str:
     return "".join(
         [secrets.choice(string.ascii_letters + string.digits) for _ in range(length)]

@@ -126,6 +126,21 @@ class EnvTests(PluginsTestCase):
                 )
             )
 
+    @unittest.skipIf(os.name == "nt", "POSIX file permissions")
+    def test_save_restricts_env_dir_permissions(self) -> None:
+        with temporary_root() as root:
+            config = tutor_config.load_full(root)
+            os.makedirs(env.base_dir(root), mode=0o755)
+            os.chmod(env.base_dir(root), 0o755)
+            with patch.object(fmt, "STDOUT"):
+                env.save(root, config)
+            self.assertEqual(0o700, os.stat(env.base_dir(root)).st_mode & 0o777)
+            # The environment is recreated with the same permissions
+            with patch.object(fmt, "STDOUT"):
+                env.delete_env_dir(root)
+                env.save(root, config)
+            self.assertEqual(0o700, os.stat(env.base_dir(root)).st_mode & 0o777)
+
     def test_save_full_with_https(self) -> None:
         with temporary_root() as root:
             config = tutor_config.load_full(root)
