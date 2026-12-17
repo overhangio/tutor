@@ -1,5 +1,7 @@
 {#- edx-platform unit tests drop the MongoDB credentials of test_* databases, but
-pymongo also reads them from a URI host. External MongoDB servers are left alone. #}
+pymongo also reads them from a URI host. This overrides the image's
+EDXAPP_TEST_MONGO_HOST, which has no credentials. External MongoDB servers never get
+credentials here. #}
 {%- set test_mongo_host = "" %}
 {%- if RUN_MONGODB and MONGODB_USERNAME and MONGODB_PASSWORD %}
 {%- set test_mongo_host = "mongodb://" ~ MONGODB_USERNAME|urlencode|replace("/", "%2F") ~ ":" ~ MONGODB_PASSWORD|urlencode|replace("/", "%2F") ~ "@" ~ MONGODB_HOST ~ ":" ~ MONGODB_PORT ~ "/?authSource=" ~ MONGODB_AUTH_SOURCE %}
