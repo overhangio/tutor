@@ -15,70 +15,6 @@ echo "Loading settings $DJANGO_SETTINGS_MODULE"
 
 ./manage.py lms migrate
 
-# Point the SITE_ID site at the LMS domain instead of the default "example.com"
-# site that Django auto-creates during the first migration. Otherwise, code paths
-# that run outside of an HTTP request (e.g. bulk emails sent from Celery workers)
-# fall back to SITE_ID and send links/branding for "example.com".
-# https://github.com/overhangio/tutor/issues/1182
-./manage.py lms shell -c "
-from django.conf import settings
-from django.contrib.sites.models import Site
-site_id = settings.SITE_ID
-domain = settings.LMS_BASE
-name = str(settings.PLATFORM_NAME)[:Site._meta.get_field('name').max_length]
-current = Site.objects.filter(pk=site_id).first()
-existing = Site.objects.filter(domain=domain).first()
-current_domain = current.domain if current else None
-if existing and existing.pk == site_id:
-    print(f'SITE_ID {site_id} already points at {domain}')
-elif existing:
-    # Two sites exist: the SITE_ID site and a separate site for the LMS domain.
-    # Both may have data attached (SiteConfiguration, themes, ...), so we cannot
-    # safely guess which to keep. Leave the database untouched and let the
-    # operator decide.
-    print('WARNING: cannot automatically fix SITE_ID: two candidate sites exist.')
-    print(f'WARNING:   - SITE_ID={site_id} currently points at site id={current.pk if current else None} ({current_domain!r})')
-    print(f'WARNING:   - the LMS domain {domain!r} is site id={existing.pk}')
-    print('WARNING: the database was left unchanged. Request-less features (e.g. bulk')
-    print(f'WARNING: email) will keep using {current_domain!r}.')
-    print('WARNING: to fix, review both sites, delete the one you do not need, and set')
-    print('WARNING: SITE_ID (via a plugin) to the id of the site you keep.')
-elif current is None:
-    Site.objects.create(pk=site_id, domain=domain, name=name)
-    print(f'Created site id={site_id} for {domain}')
-elif current.domain == 'example.com':
-    current.domain = domain
-    current.name = name
-    current.save()
-    print(f'Renamed default site id={site_id} from example.com to {domain}')
-else:
-    print(f'SITE_ID {site_id} points at {current.domain} - leaving unchanged')
-"
-
-# Create meilisearch indexes
-./manage.py lms shell -c "import search.meilisearch; search.meilisearch.create_indexes()"
-
-# Create oauth2 apps for CMS SSO
-# https://github.com/openedx/edx-platform/blob/master/docs/guides/studio_oauth.rst
-./manage.py lms manage_user cms cms@openedx --unusable-password
-./manage.py lms create_dot_application \
-  --grant-type authorization-code \
-  --redirect-uris "{% if ENABLE_HTTPS %}https{% else %}http{% endif %}://{{ CMS_HOST }}/complete/edx-oauth2/" \
-  --client-id {{ CMS_OAUTH2_KEY_SSO }} \
-  --client-secret {{ CMS_OAUTH2_SECRET }} \
-  --scopes user_id \
-  --skip-authorization \
-  --update cms-sso cms
-./manage.py lms create_dot_application \
-  --grant-type authorization-code \
-  --redirect-uris "http://{{ CMS_HOST }}:8001/complete/edx-oauth2/" \
-  --client-id {{ CMS_OAUTH2_KEY_SSO_DEV }} \
-  --client-secret {{ CMS_OAUTH2_SECRET }} \
-  --scopes user_id \
-  --skip-authorization \
-  --update cms-sso-dev cms
-
-
 # Fix incorrect uploaded file path
 if [ -d /openedx/data/uploads/ ]; then
   if [ -n "$(ls -A /openedx/data/uploads/)" ]; then
@@ -88,16 +24,79 @@ if [ -d /openedx/data/uploads/ ]; then
   fi
 fi
 
+# Run all remaining steps in a single Django process: each `./manage.py` call boots
+# Django from scratch, which takes several seconds.
+cat <<'TUTOR_LMS_INIT_EOF' > /tmp/tutor_lms_init.py
+from django.core.management import call_command
+
+# Point the SITE_ID site at the LMS domain instead of the default "example.com"
+# site that Django auto-creates during the first migration. Otherwise, code paths
+# that run outside of an HTTP request (e.g. bulk emails sent from Celery workers)
+# fall back to SITE_ID and send links/branding for "example.com".
+# https://github.com/overhangio/tutor/issues/1182
+def _tutor_fix_site_id():
+    from django.conf import settings
+    from django.contrib.sites.models import Site
+    site_id = settings.SITE_ID
+    domain = settings.LMS_BASE
+    name = str(settings.PLATFORM_NAME)[:Site._meta.get_field('name').max_length]
+    current = Site.objects.filter(pk=site_id).first()
+    existing = Site.objects.filter(domain=domain).first()
+    current_domain = current.domain if current else None
+    if existing and existing.pk == site_id:
+        print(f'SITE_ID {site_id} already points at {domain}')
+    elif existing:
+        # Two sites exist: the SITE_ID site and a separate site for the LMS domain.
+        # Both may have data attached (SiteConfiguration, themes, ...), so we cannot
+        # safely guess which to keep. Leave the database untouched and let the
+        # operator decide.
+        print('WARNING: cannot automatically fix SITE_ID: two candidate sites exist.')
+        print(f'WARNING:   - SITE_ID={site_id} currently points at site id={current.pk if current else None} ({current_domain!r})')
+        print(f'WARNING:   - the LMS domain {domain!r} is site id={existing.pk}')
+        print('WARNING: the database was left unchanged. Request-less features (e.g. bulk')
+        print(f'WARNING: email) will keep using {current_domain!r}.')
+        print('WARNING: to fix, review both sites, delete the one you do not need, and set')
+        print('WARNING: SITE_ID (via a plugin) to the id of the site you keep.')
+    elif current is None:
+        Site.objects.create(pk=site_id, domain=domain, name=name)
+        print(f'Created site id={site_id} for {domain}')
+    elif current.domain == 'example.com':
+        current.domain = domain
+        current.name = name
+        current.save()
+        print(f'Renamed default site id={site_id} from example.com to {domain}')
+    else:
+        print(f'SITE_ID {site_id} points at {current.domain} - leaving unchanged')
+_tutor_fix_site_id()
+
+# Create meilisearch indexes
+import search.meilisearch
+search.meilisearch.create_indexes()
+
 # Create waffle switches to enable some features, if they have not been explicitly defined before
 # Completion tracking: add green ticks to every completed unit
-(./manage.py lms waffle_switch --list | grep completion.enable_completion_tracking) || ./manage.py lms waffle_switch --create completion.enable_completion_tracking on
+from waffle import get_waffle_switch_model
+if not get_waffle_switch_model().objects.filter(name="completion.enable_completion_tracking").exists():
+    call_command("waffle_switch", "completion.enable_completion_tracking", "on", "--create")
 
 # Load default policies and static role/permission definitions for the Open edX Authorization framework
-# Check if openedx-authz package is installed if not skip loading policies and exit
-if python -c "import pkg_resources; pkg_resources.require('openedx-authz')" 2>/dev/null; then
-    ./manage.py lms load_policies
-    ./manage.py lms load_authz_schema
-else
-    echo "openedx-authz package is not installed, skipping loading default policies and authorization schema"
-    exit 1
-fi
+import importlib.metadata
+try:
+    importlib.metadata.distribution("openedx-authz")
+    openedx_authz_installed = True
+except importlib.metadata.PackageNotFoundError:
+    openedx_authz_installed = False
+if openedx_authz_installed:
+    call_command("load_policies")
+    call_command("load_authz_schema")
+
+# Service users, OAuth2 applications and waffle flags declared by Tutor and plugins
+{{ openedx_lms_init_script() }}
+
+if not openedx_authz_installed:
+    print("openedx-authz package is not installed, skipping loading default policies and authorization schema")
+    raise SystemExit(1)
+TUTOR_LMS_INIT_EOF
+# Run the script from its file, such that tracebacks include the failing lines
+PYTHONUNBUFFERED=1 ./manage.py lms shell --no-imports -c \
+  "import pathlib; p = '/tmp/tutor_lms_init.py'; exec(compile(pathlib.Path(p).read_bytes(), p, 'exec'))"
