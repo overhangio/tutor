@@ -1,3 +1,11 @@
+{#- edx-platform unit tests drop the MongoDB credentials of test_* databases, but
+pymongo also reads them from a URI host. This overrides the image's
+EDXAPP_TEST_MONGO_HOST, which has no credentials. External MongoDB servers never get
+credentials here. #}
+{%- set test_mongo_host = "" %}
+{%- if RUN_MONGODB and MONGODB_USERNAME and MONGODB_PASSWORD %}
+{%- set test_mongo_host = "mongodb://" ~ MONGODB_USERNAME|urlencode|replace("/", "%2F") ~ ":" ~ MONGODB_PASSWORD|urlencode|replace("/", "%2F") ~ "@" ~ MONGODB_HOST ~ ":" ~ MONGODB_PORT ~ "/?authSource=" ~ MONGODB_AUTH_SOURCE %}
+{%- endif -%}
 x-openedx-service:
   &openedx-service
   image: {{ DOCKER_IMAGE_OPENEDX_DEV }}
@@ -17,6 +25,9 @@ services:
     command: ./manage.py lms runserver 0.0.0.0:8000
     environment:
         DJANGO_SETTINGS_MODULE: lms.envs.tutor.development
+        {%- if test_mongo_host %}
+        EDXAPP_TEST_MONGO_HOST: "{{ test_mongo_host }}"
+        {%- endif %}
     ports:
         - "8000:8000"
     networks:
@@ -29,6 +40,9 @@ services:
     command: ./manage.py cms runserver 0.0.0.0:8000
     environment:
         DJANGO_SETTINGS_MODULE: cms.envs.tutor.development
+        {%- if test_mongo_host %}
+        EDXAPP_TEST_MONGO_HOST: "{{ test_mongo_host }}"
+        {%- endif %}
     ports:
         - "8001:8000"
 
