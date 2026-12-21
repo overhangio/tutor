@@ -1,0 +1,1 @@
+- [Improvement] Add `fr-ca` to the language codes offered during interactive configuration and allow plugins to extend the list with the new `OPENEDX_LANGUAGE_CODES` filter. (by @solohackerzorg)
