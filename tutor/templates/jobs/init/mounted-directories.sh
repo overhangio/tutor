@@ -55,6 +55,17 @@ else
     echo "Package metadata is up-to-date, skipping 'pip install -e .'"
 fi
 
+if ! command -v npm >/dev/null 2>&1; then
+    # The production openedx image does not ship Node.js; it serves assets from
+    # /openedx/staticfiles that were pre-built during the image build. Nothing to
+    # regenerate here.
+    echo "npm not available (production image); skipping node_modules and asset regeneration."
+    touch -r "$run_start" "$pip_stamp"
+    rm -f "$run_start"
+    echo "Done setting up bind-mounted edx-platform."
+    exit
+fi
+
 # Regenerate node_modules
 npm_fingerprint_value="$(node --version) $(cat package.json package-lock.json .npmrc scripts/copy-node-modules.sh 2>/dev/null | sha256sum | cut -d ' ' -f 1)"
 # node_modules/.package-lock.json is rewritten by any npm install, such as one run on the host
