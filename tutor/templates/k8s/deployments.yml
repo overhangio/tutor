@@ -659,22 +659,21 @@ spec:
           # version and credentials. Crash recovery and upgrades of large data
           # directories can take a long time before the server accepts
           # connections: the startup probe allows 30 minutes.
-          # redis.conf binds port 6379 regardless of REDIS_PORT.
           startupProbe:
             tcpSocket:
-              port: 6379
+              port: {{ REDIS_PORT }}
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 180
           readinessProbe:
             tcpSocket:
-              port: 6379
+              port: {{ REDIS_PORT }}
             periodSeconds: 10
             timeoutSeconds: 5
             failureThreshold: 6
           livenessProbe:
             tcpSocket:
-              port: 6379
+              port: {{ REDIS_PORT }}
             periodSeconds: 30
             timeoutSeconds: 5
             failureThreshold: 5

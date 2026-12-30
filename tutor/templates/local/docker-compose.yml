@@ -112,12 +112,18 @@ services:
       - ../../data/redis:/openedx/redis/data:z
     command: redis-server /openedx/redis/config/redis.conf
     restart: unless-stopped
+    {%- if REDIS_PASSWORD %}
+    environment:
+      # Used by redis-cli in the healthcheck: without it, Redis replies NOAUTH
+      # instead of LOADING while it loads the dataset.
+      REDISCLI_AUTH: "{{ REDIS_PASSWORD }}"
+    {%- endif %}
     depends_on:
       - permissions
     healthcheck:
       # redis-cli exits with 0 on error replies, such as LOADING. NOAUTH means that
-      # the server is up, but that a plugin requires a password.
-      test: ["CMD-SHELL", "redis-cli ping | grep -qE 'PONG|NOAUTH'"]
+      # the server is up, but that a plugin changed the password.
+      test: ["CMD-SHELL", "redis-cli -p {{ REDIS_PORT }} ping | grep -qE 'PONG|NOAUTH'"]
       interval: 10s
       timeout: 5s
       retries: 5
