@@ -1,12 +1,12 @@
 import unittest
 
-from tests.helpers import temporary_root
+from tests.helpers import PluginsTestCase, temporary_root
 from tutor import config as tutor_config
 
 from .base import TestCommandMixin
 
 
-class ConfigTests(unittest.TestCase, TestCommandMixin):
+class ConfigTests(PluginsTestCase, TestCommandMixin):
     def test_config_help(self) -> None:
         result = self.invoke(["config", "--help"])
         self.assertEqual(0, result.exit_code)
