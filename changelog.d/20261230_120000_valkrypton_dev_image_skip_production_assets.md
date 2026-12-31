@@ -1,0 +1,1 @@
+- [Improvement] Build the `openedx-dev` image faster by no longer building production assets only to delete them. As a consequence, commands in the `openedx-dockerfile` patch no longer have access to production assets when they run in the `openedx-dev` image. (by @valkrypton)

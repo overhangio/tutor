@@ -172,9 +172,9 @@ RUN --mount=type=bind,from=edx-platform,source=/package.json,target=/openedx/edx
     --mount=type=cache,target=/root/.npm,sharing=shared \
     npm clean-install --no-audit --registry=$NPM_REGISTRY
 
-###### Build assets (webpack, sass, collectstatic) in a dedicated stage so that
-###### node/nodeenv and node_modules do not leak into the production image.
-FROM python-requirements AS assets
+###### Prepare code, translations and Node.js for building assets. This is shared by the
+###### production assets below and by the development image, which builds its own assets.
+FROM python-requirements AS pre-assets
 
 # gettext provides msgfmt (compile_xblock_translations / compilemessages).
 # rdfind de-duplicates /openedx/staticfiles after collectstatic.
@@ -184,7 +184,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 # Create the "app" user, which plugins may refer to in the openedx-dockerfile-pre-assets
 # patch. Commands in this stage run as root. The user id does not matter, because files
-# are chowned when they are copied to the production stage.
+# are chowned when they are copied to the production and development stages.
 RUN useradd --no-log-init --home-dir /openedx --no-create-home --shell /bin/bash app
 
 ENV PATH=/openedx/venv/bin:./node_modules/.bin:/openedx/nodeenv/bin:${PATH}
@@ -241,9 +241,14 @@ RUN ./manage.py cms --settings=tutor.i18n compilejsi18n
 
 USER root
 
+RUN npm run postinstall  # Postinstall artifacts are stuck in nodejs-requirements layer. Create them here too.
+
+###### Build production assets (webpack, sass, collectstatic) in a dedicated stage so that
+###### node/nodeenv and node_modules do not leak into the production image.
+FROM pre-assets AS assets
+
 # Build & collect production assets. By default, only assets from the default theme
 # will be processed. This makes the docker image lighter and faster to build.
-RUN npm run postinstall  # Postinstall artifacts are stuck in nodejs-requirements layer. Create them here too.
 RUN npm run compile-sass -- --skip-themes
 RUN npm run webpack
 
@@ -263,8 +268,8 @@ RUN ./manage.py lms collectstatic --noinput --settings=tutor.assets && \
 RUN rm -rf /openedx/nodeenv /openedx/edx-platform/node_modules \
     && mkdir -p /openedx/edx-platform/node_modules/@edx
 
-###### Production image with system and python requirements
-FROM minimal AS production
+###### Runtime base of the production and development images, without edx-platform
+FROM minimal AS app
 
 # Install system requirements
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -279,20 +284,6 @@ RUN if [ "$APP_USER_ID" = 0 ]; then echo "app user may not be root" && false; fi
 RUN useradd --no-log-init --home-dir /openedx --create-home --shell /bin/bash --uid ${APP_USER_ID} app
 USER ${APP_USER_ID}
 
-# Note:
-# For directories from other stages, we prefer 'COPY --link' to plain 'COPY' because it copies
-# without regard to files from previous layers, providing significant caching benefits. However,
-# since Linux's username->userid mapping is stored in a file (/etc/passwd), it means that we must
-# --chown with an integer user id ($APP_USER_ID) rather the a username (app).
-
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python /opt/python /opt/python
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/venv /openedx/venv
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/edx-platform /openedx/edx-platform
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/staticfiles /openedx/staticfiles
-# Other files, such as the ones that plugins add in the openedx-dockerfile-pre-assets patch
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --exclude=venv --exclude=edx-platform --exclude=staticfiles --exclude=.cache --from=assets /openedx /openedx
-COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /mnt /mnt
-
 # Node.js paths are only populated in the development image
 ENV PATH=/openedx/venv/bin:./node_modules/.bin:/openedx/nodeenv/bin:${PATH}
 ENV VIRTUAL_ENV=/openedx/venv/
@@ -305,12 +296,12 @@ ENV REVISION_CFG=/openedx/config/revisions.yml
 
 WORKDIR /openedx/edx-platform
 
-# From this stage on (production, development, and plugin patches) package installs run
+# From this stage on (app, production, development, and plugin patches) package installs run
 # without a cache mount, so disable the uv/pip download caches: with them enabled, every
 # install would leak its cache into an image layer. The build stages above keep theirs.
 ENV UV_NO_CACHE=1
 ENV PIP_NO_CACHE_DIR=1
-# Same as in the assets stage: keep "uv run" from reverting packages in running
+# Same as in the pre-assets stage: keep "uv run" from reverting packages in running
 # containers (e.g. watchthemes) and in the development image.
 ENV UV_NO_SYNC=1
 
@@ -329,6 +320,9 @@ RUN mkdir /openedx/data
 # Create the media directory: granian refuses to start if a static path mount does not exist
 RUN mkdir /openedx/media
 
+# Create the static assets directory, which is only populated in the production image
+RUN mkdir /openedx/staticfiles
+
 # If this "canary" file is missing from a container, then that indicates that a
 # local edx-platform was bind-mounted into that container, thus overwriting the
 # canary. This information is useful during edx-platform initialisation.
@@ -340,12 +334,40 @@ RUN echo \
 ENV SERVICE_VARIANT=lms
 ENV DJANGO_SETTINGS_MODULE=lms.envs.tutor.production
 
-{{ patch("openedx-dockerfile") }}
-
 EXPOSE 8000
 
-###### Intermediate image with dev/test dependencies
-FROM production AS development
+###### Production image with edx-platform, python requirements and production assets
+FROM app AS production
+
+# Note:
+# For directories from other stages, we prefer 'COPY --link' to plain 'COPY' because it copies
+# without regard to files from previous layers, providing significant caching benefits. However,
+# since Linux's username->userid mapping is stored in a file (/etc/passwd), it means that we must
+# --chown with an integer user id ($APP_USER_ID) rather the a username (app).
+
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python /opt/python /opt/python
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/venv /openedx/venv
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/edx-platform /openedx/edx-platform
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /openedx/staticfiles /openedx/staticfiles
+# Other files, such as the ones that plugins add in the openedx-dockerfile-pre-assets patch
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --exclude=venv --exclude=edx-platform --exclude=staticfiles --exclude=.cache --from=assets /openedx /openedx
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=assets /mnt /mnt
+
+{{ patch("openedx-dockerfile") }}
+
+###### Development image with dev/test dependencies
+# This does not inherit from production, to avoid building production assets for nothing.
+FROM app AS development
+
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=python /opt/python /opt/python
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=pre-assets /openedx/venv /openedx/venv
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --exclude=node_modules --from=pre-assets /openedx/edx-platform /openedx/edx-platform
+# Other files, such as the ones that plugins add in the openedx-dockerfile-pre-assets patch
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --exclude=venv --exclude=edx-platform --exclude=staticfiles --exclude=nodeenv --exclude=.cache --from=pre-assets /openedx /openedx
+COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=pre-assets /mnt /mnt
+COPY --chown=app:app ./themes/ /openedx/themes
+
+{{ patch("openedx-dockerfile") }}
 
 # Install useful system requirements (as root)
 USER root
@@ -360,8 +382,7 @@ USER app
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=nodejs-requirements /openedx/nodeenv /openedx/nodeenv
 COPY --link --chown=$APP_USER_ID:$APP_USER_ID --from=nodejs-requirements /openedx/edx-platform/node_modules /openedx/node_modules
 # Symlink node_modules such that we can bind-mount the edx-platform repository
-RUN rm -rf /openedx/edx-platform/node_modules \
-    && ln -s /openedx/node_modules /openedx/edx-platform/node_modules
+RUN ln -s /openedx/node_modules /openedx/edx-platform/node_modules
 
 # Install dev python requirements
 RUN uv export --frozen --no-hashes --no-default-groups --group development | \
@@ -385,12 +406,9 @@ ENV PYTHONBREAKPOINT=ipdb.set_trace
 ENV EDXAPP_TEST_MONGO_HOST={{ MONGODB_HOST }}
 ENV EDXAPP_TEST_MONGO_PORT_NUM={{ MONGODB_PORT }}
 
-# Recompile static assets: in development mode all static assets are stored in edx-platform,
-# and the location of these files is stored in webpack-stats.json. If we don't recompile
-# static assets, then production assets will be served instead.
-RUN rm -r /openedx/staticfiles && \
-    mkdir /openedx/staticfiles && \
-    npm run build-dev
+# Compile static assets: in development mode all static assets are stored in edx-platform,
+# and the location of these files is stored in webpack-stats.json.
+RUN npm run build-dev
 
 {{ patch("openedx-dev-dockerfile-post-python-requirements") }}
 
